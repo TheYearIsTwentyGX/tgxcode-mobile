@@ -43,6 +43,7 @@ import com.twentygx.tgxcode.data.model.PrDetail
 import com.twentygx.tgxcode.data.repo.Conversation
 import com.twentygx.tgxcode.ui.common.EmptyState
 import com.twentygx.tgxcode.ui.common.PrGlyph
+import com.twentygx.tgxcode.ui.common.PreviewChip
 import com.twentygx.tgxcode.ui.common.prFade
 import com.twentygx.tgxcode.ui.common.prLookOf
 import com.twentygx.tgxcode.ui.common.prTint
@@ -103,6 +104,9 @@ fun ConversationScreen(
     sudo: SudoActions? = null,
     /** Answers a secret ask; absent only in a preview. */
     secret: SecretActions? = null,
+    /** The session's dev servers that answer as HTTP, for the header. */
+    previewPorts: List<Int> = emptyList(),
+    onPreview: (Int) -> Unit = {},
 ) {
     if (conversation == null) {
         // A just-created session is not readable until Claude Code has written its
@@ -312,7 +316,7 @@ fun ConversationScreen(
                 Modifier.fillMaxWidth().height(2.dp).background(it),
             )
         }
-        PrChips(conversation.prs, onOpenUrl)
+        HeaderChips(conversation.prs, onOpenUrl, previewPorts, onPreview)
         ChecklistBar(conversation.checklist, conversation.sessionId)
 
         LazyColumn(
@@ -462,7 +466,8 @@ internal fun LazyListLayoutInfo.distanceFromEnd(): Int {
 }
 
 /**
- * What this session has left on GitHub, one chip per pull request.
+ * The header's chips: this session's dev servers, then what it has left on GitHub, one
+ * chip per pull request.
  *
  * **Per PR, not the session's aggregate** — that is the whole difference between this
  * surface and a Sessions row. A row has space for one glyph and folds a session's set
@@ -479,8 +484,13 @@ internal fun LazyListLayoutInfo.distanceFromEnd(): Int {
  * not lose height to make them.
  */
 @Composable
-private fun PrChips(prs: List<PrDetail>, onOpenUrl: (String) -> Unit) {
-    if (prs.isEmpty()) return
+private fun HeaderChips(
+    prs: List<PrDetail>,
+    onOpenUrl: (String) -> Unit,
+    previewPorts: List<Int>,
+    onPreview: (Int) -> Unit,
+) {
+    if (prs.isEmpty() && previewPorts.isEmpty()) return
 
     Row(
         Modifier
@@ -492,6 +502,10 @@ private fun PrChips(prs: List<PrDetail>, onOpenUrl: (String) -> Unit) {
             .padding(horizontal = Metrics.ScreenPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // First, so ten pull requests cannot push them off the edge.
+        previewPorts.forEach { port ->
+            PreviewChip(port, onClick = { onPreview(port) }, modifier = Modifier.padding(end = 12.dp))
+        }
         prs.forEach { pr ->
             val look = prLookOf(pr.status)
             Row(

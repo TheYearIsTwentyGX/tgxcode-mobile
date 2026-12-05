@@ -38,6 +38,7 @@ import com.twentygx.tgxcode.data.model.Decision
 import com.twentygx.tgxcode.data.model.Overview
 import com.twentygx.tgxcode.ui.common.AskButton
 import com.twentygx.tgxcode.ui.common.AskButtonKind
+import com.twentygx.tgxcode.ui.common.PreviewChips
 import com.twentygx.tgxcode.ui.conversation.SecretActions
 import com.twentygx.tgxcode.ui.conversation.SecretCard
 import com.twentygx.tgxcode.ui.conversation.SudoActions
@@ -70,6 +71,8 @@ fun LazyListScope.needsSection(
     onAnswer: (Ask, String) -> Unit,
     sudo: SudoActions? = null,
     secret: SecretActions? = null,
+    /** Opens one of a card's dev servers. */
+    onPreview: (sessionId: String, port: Int) -> Unit = { _, _ -> },
 ) {
     val cards = board?.sessions.orEmpty()
     if (cards.isEmpty()) return
@@ -96,6 +99,7 @@ fun LazyListScope.needsSection(
                 onAnswer = onAnswer,
                 sudo = sudo,
                 secret = secret,
+                onPreview = onPreview,
                 modifier = padding,
             )
         } else {
@@ -106,6 +110,7 @@ fun LazyListScope.needsSection(
                 onAnswer = onAnswer,
                 sudo = sudo,
                 secret = secret,
+                onPreview = { port -> onPreview(card.sessionId, port) },
                 modifier = padding,
             )
         }
@@ -130,6 +135,7 @@ private fun OrchestratorBoardCard(
     onAnswer: (Ask, String) -> Unit,
     sudo: SudoActions?,
     secret: SecretActions?,
+    onPreview: (sessionId: String, port: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = tgx
@@ -182,10 +188,19 @@ private fun OrchestratorBoardCard(
             card.why
         }
         Text(line, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+        PreviewChips(card.previewPorts, onOpen = { onPreview(card.sessionId, it) })
 
         val shown = if (more || workers.size <= WORKERS_SHOWN + 1) workers else workers.take(WORKERS_SHOWN)
         shown.forEach { w ->
-            WorkerBoardRow(w, busy = w.ask?.requestId in answering, onOpen = { onOpen(w.sessionId) }, onAnswer = onAnswer, sudo = sudo, secret = secret)
+            WorkerBoardRow(
+                w,
+                busy = w.ask?.requestId in answering,
+                onOpen = { onOpen(w.sessionId) },
+                onAnswer = onAnswer,
+                sudo = sudo,
+                secret = secret,
+                onPreview = { port -> onPreview(w.sessionId, port) },
+            )
         }
         if (workers.size > WORKERS_SHOWN + 1) {
             Text(
@@ -263,6 +278,7 @@ private fun WorkerBoardRow(
     onAnswer: (Ask, String) -> Unit,
     sudo: SudoActions?,
     secret: SecretActions?,
+    onPreview: (Int) -> Unit,
 ) {
     val colors = tgx
     val dot = when {
@@ -290,6 +306,7 @@ private fun WorkerBoardRow(
             )
         }
         Text(card.why, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        PreviewChips(card.previewPorts, onOpen = onPreview)
         val ask = card.ask
         if (ask != null) {
             if (card.askForOrchestrator) {
@@ -358,6 +375,7 @@ fun BoardCardItem(
     modifier: Modifier = Modifier,
     sudo: SudoActions? = null,
     secret: SecretActions? = null,
+    onPreview: (Int) -> Unit = {},
 ) {
     val colors = tgx
     val accent = when (card.boardReason) {
@@ -436,6 +454,8 @@ fun BoardCardItem(
         card.taskLine?.let {
             Text(it, style = MaterialTheme.typography.labelMedium, color = colors.textMuted)
         }
+
+        PreviewChips(card.previewPorts, onOpen = onPreview)
 
         val ask = card.ask
         val sudoAsk = ask?.sudo

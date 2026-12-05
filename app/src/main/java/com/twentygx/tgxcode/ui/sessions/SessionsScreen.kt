@@ -35,6 +35,7 @@ import com.twentygx.tgxcode.data.model.SessionSummary
 import com.twentygx.tgxcode.ui.common.EmptyState
 import com.twentygx.tgxcode.ui.common.PrBadge
 import com.twentygx.tgxcode.ui.common.PrGlyph
+import com.twentygx.tgxcode.ui.common.PreviewChips
 import com.twentygx.tgxcode.ui.common.StateDot
 import com.twentygx.tgxcode.ui.common.prBadgeOf
 import com.twentygx.tgxcode.ui.common.prBadgeWords
@@ -86,6 +87,8 @@ fun SessionsScreen(
     onOptions: (SessionSummary) -> Unit,
     showArchived: Boolean = false,
     onShowArchivedChanged: (Boolean) -> Unit = {},
+    /** Opens one of a session's dev servers. */
+    onPreview: (sessionId: String, port: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val needle = filter.trim().lowercase()
@@ -177,7 +180,7 @@ fun SessionsScreen(
                 item(key = "list-anchor") { Spacer(Modifier.height(0.dp)) }
 
                 if (!searching && !showArchived) {
-                    needsSection(board, answering, onOpen, onAnswer, sudo, secret)
+                    needsSection(board, answering, onOpen, onAnswer, sudo, secret, onPreview)
                 }
 
                 // The heading earns its place only when there is something above it to
@@ -197,6 +200,8 @@ fun SessionsScreen(
                         ghError = prs?.gh?.error,
                         onClick = { onOpen(session.sessionId) },
                         onLongClick = { onOptions(session) },
+                        previewPorts = board?.previewPorts(session.sessionId).orEmpty(),
+                        onPreview = { onPreview(session.sessionId, it) },
                     )
                     HorizontalDivider(color = tgx.outlineSoft, thickness = 1.dp)
                 }
@@ -218,6 +223,8 @@ private fun SessionRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    previewPorts: List<Int> = emptyList(),
+    onPreview: (Int) -> Unit = {},
 ) {
     val orch = session.orchestrator
     val meta = listOfNotNull(
@@ -317,6 +324,7 @@ private fun SessionRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            PreviewChips(previewPorts, onOpen = onPreview)
         }
     }
 }

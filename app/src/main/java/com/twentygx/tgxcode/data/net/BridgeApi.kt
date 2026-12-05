@@ -47,6 +47,8 @@ import com.twentygx.tgxcode.data.model.TaskFiling
 import com.twentygx.tgxcode.data.model.TaskWithdrawn
 import com.twentygx.tgxcode.data.model.Overview
 import com.twentygx.tgxcode.data.model.Prefs
+import com.twentygx.tgxcode.data.model.PreviewTicket
+import com.twentygx.tgxcode.data.model.PreviewTicketRequest
 import com.twentygx.tgxcode.data.model.PermissionRequestBody
 import com.twentygx.tgxcode.data.model.PhoneInstallStatus
 import com.twentygx.tgxcode.data.model.PhoneInstallsResponse
@@ -894,6 +896,34 @@ class BridgeApi(
     /** Refuse it. Open to a remote caller whatever `allowRemote` says: refusing grants nothing. */
     suspend fun denySecret(id: String): ApiResult<JsonObject> =
         post("api/secrets/asks/${id.encoded()}/deny", JsonObject(emptyMap()), serializer())
+
+    // ---------------------------------------------------------------- dev servers
+
+    /**
+     * A one-use, one-minute way into the dev server on [port], at its own subdomain —
+     * `POST /api/preview/proxy/ticket` (`docs/api.md` §*Dev servers on the phone*).
+     * [sessionId] is the session whose chip was tapped, so a bridge that has not looked
+     * at its ports yet looks before refusing.
+     *
+     * `403 {off: true}` when phone access is turned off, `404` when the port is not one
+     * the phone may open, `503` with no preview hostname configured.
+     *
+     * Decoded here rather than through [post]: a decoder's exception quotes the input it
+     * choked on, and [execute] logs exceptions, so a mangled answer would put the ticket
+     * in logcat.
+     */
+    suspend fun previewTicket(port: Int, sessionId: String): ApiResult<PreviewTicket> =
+        executeWith(clients.api, { config ->
+            val json = AppJson.encodeToString(PreviewTicketRequest(port, sessionId))
+            Request.Builder()
+                .url(config.url("api/preview/proxy/ticket"))
+                .post(json.toRequestBody(JSON_MEDIA))
+                .build()
+        }) { response ->
+            val text = response.body.string()
+            runCatching { AppJson.decodeFromString(PreviewTicket.serializer(), text) }.getOrNull()
+                ?: throw java.io.IOException("The bridge's preview answer could not be read")
+        }
 
     private suspend fun <T> execute(
         deserializer: KSerializer<T>,

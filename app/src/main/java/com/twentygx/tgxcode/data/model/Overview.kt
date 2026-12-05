@@ -3,6 +3,9 @@ package com.twentygx.tgxcode.data.model
 import com.twentygx.tgxcode.core.toolDisplayText
 import kotlinx.serialization.Serializable
 
+/** The ports the bridge's preview proxy has a hostname for. */
+val PREVIEW_PORT_RANGE = 1024..65535
+
 /** Why a card is on the board. The bridge has already ordered by this. */
 enum class BoardReason { Ask, Error, Here, Elsewhere, Pinned, Unknown }
 
@@ -16,11 +19,14 @@ data class TaskProgress(
     val current: String? = null,
 )
 
+/** A port one of a session's processes is listening on. */
 @Serializable
 data class DevServer(
     val port: Int? = null,
     val title: String? = null,
     val owned: Boolean = false,
+    /** It answered as HTTP. A session can hold a database or a debugger port too. */
+    val http: Boolean = false,
 )
 
 @Serializable
@@ -58,6 +64,17 @@ data class BoardCard(
     val workers: BoardWorkers? = null,
     val standing: Standing? = null,
 ) {
+    /**
+     * The ports the phone can open as a page: the ones that answered as HTTP, which is
+     * also what the bridge's preview proxy lets through (`docs/api.md` §*Dev servers on
+     * the phone*).
+     */
+    val previewPorts: List<Int>
+        get() = devservers.filter { it.http }
+            .mapNotNull { it.port }
+            .filter { it in PREVIEW_PORT_RANGE }
+            .distinct()
+
     /** An ask its orchestrator is still carrying — answerable, but not yet yours. */
     val askForOrchestrator: Boolean get() = ask != null && askFor == "orchestrator"
 
@@ -130,8 +147,19 @@ data class Overview(
     val at: Long? = null,
     val ready: Boolean = false,
     val sessions: List<BoardCard> = emptyList(),
+    /**
+     * Sessions with nothing running but touched recently. Not drawn as cards here; read
+     * for their [BoardCard.devservers], since a dev server usually outlives the turn
+     * that started it.
+     */
+    val recent: List<BoardCard> = emptyList(),
     val hidden: Int = 0,
     /** The count worth putting on a badge. */
     val waiting: Int = 0,
     val running: Int = 0,
-)
+) {
+    /** [BoardCard.previewPorts] for one session, wherever on the board it is. */
+    fun previewPorts(sessionId: String): List<Int> =
+        (sessions.firstOrNull { it.sessionId == sessionId }
+            ?: recent.firstOrNull { it.sessionId == sessionId })?.previewPorts.orEmpty()
+}
