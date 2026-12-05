@@ -41,6 +41,7 @@ import com.twentygx.tgxcode.data.model.ToolEvent
 import com.twentygx.tgxcode.data.model.TranscriptEvent
 import com.twentygx.tgxcode.data.model.UserEvent
 import com.twentygx.tgxcode.ui.markdown.MarkdownText
+import com.twentygx.tgxcode.ui.markdown.userMarkdown
 import com.twentygx.tgxcode.ui.tasks.TaskActions
 import com.twentygx.tgxcode.ui.tasks.TaskCard
 import com.twentygx.tgxcode.ui.theme.Metrics
@@ -186,7 +187,8 @@ fun EventItem(
 
 /**
  * A blue bubble, indented from the left, with one flat corner pointing at the
- * sender. Text is pre-wrapped; attached images are drawn under it, files listed.
+ * sender. Text is drawn as [UserText] draws it; attached images are under it, files
+ * listed.
  */
 @Composable
 private fun UserBubble(
@@ -213,7 +215,7 @@ private fun UserBubble(
             markdown = text,
             modifier = Modifier.padding(start = 28.dp),
             extra = extra,
-            selectable = { Text(text, style = MaterialTheme.typography.bodyMedium) },
+            selectable = { UserText(text) },
         ) {
             Column(
                 Modifier
@@ -221,7 +223,7 @@ private fun UserBubble(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 // Empty for a message that was only files.
-                if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyMedium)
+                if (text.isNotEmpty()) UserText(text)
                 MessageAttachments(
                     images = event.images,
                     files = event.files,
@@ -229,6 +231,20 @@ private fun UserBubble(
                 )
             }
         }
+    }
+}
+
+/**
+ * What you typed: markdown when there is formatting in it, otherwise the characters
+ * exactly as sent. No fill-width, so the bubble still hugs a short message.
+ */
+@Composable
+private fun UserText(text: String) {
+    val markdown = remember(text) { userMarkdown(text) }
+    if (markdown == null) {
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    } else {
+        MarkdownText(markdown, keepLineBreaks = true)
     }
 }
 
