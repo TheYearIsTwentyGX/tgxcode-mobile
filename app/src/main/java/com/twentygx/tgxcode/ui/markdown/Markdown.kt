@@ -8,6 +8,8 @@ import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.MarkdownColors
 import com.mikepenz.markdown.model.MarkdownTypography
+import com.mikepenz.markdown.model.markdownAnnotator
+import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.mikepenz.markdown.model.rememberMarkdownState
 import com.twentygx.tgxcode.ui.theme.TgxType
 import com.twentygx.tgxcode.ui.theme.tgx
@@ -33,6 +35,8 @@ import com.twentygx.tgxcode.ui.theme.tgx
 fun MarkdownText(
     text: String,
     modifier: Modifier = Modifier,
+    /** A single line end is a line break, as the desktop draws what you typed. */
+    keepLineBreaks: Boolean = false,
 ) {
     /**
      * Parsed on this thread, during composition — not on a background dispatcher a
@@ -65,6 +69,7 @@ fun MarkdownText(
         modifier = modifier,
         colors = tgxMarkdownColors(),
         typography = tgxMarkdownTypography(),
+        annotator = markdownAnnotator(config = markdownAnnotatorConfig(eolAsNewLine = keepLineBreaks)),
     )
 }
 
