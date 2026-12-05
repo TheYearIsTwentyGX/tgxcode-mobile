@@ -68,6 +68,9 @@ import com.twentygx.tgxcode.data.repo.appliesIn
 import com.twentygx.tgxcode.data.repo.isRefused
 import com.twentygx.tgxcode.ui.common.ConnectionDot
 import com.twentygx.tgxcode.ui.common.DegradedBanner
+import com.twentygx.tgxcode.ui.common.PreviewChips
+import com.twentygx.tgxcode.ui.preview.PreviewScreen
+import com.twentygx.tgxcode.ui.preview.clearPreviewData
 import com.twentygx.tgxcode.ui.common.RemoteBanner
 import com.twentygx.tgxcode.ui.conversation.ImagesSheet
 import com.twentygx.tgxcode.ui.conversation.ComposerControls
@@ -117,6 +120,7 @@ import kotlinx.serialization.Serializable
 @Serializable object Installs
 @Serializable data class Conversation(val sessionId: String)
 @Serializable data class Subagent(val sessionId: String, val toolUseId: String)
+@Serializable data class DevPreview(val sessionId: String, val port: Int)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -287,10 +291,11 @@ fun TgxCodeRoot(
     val onSnippets = destination?.hasRoute(Snippets::class) == true
     val onInstalls = destination?.hasRoute(Installs::class) == true
     val onTasks = destination?.hasRoute(Tasks::class) == true
+    val onPreview = destination?.hasRoute(DevPreview::class) == true
     // Hidden on a conversation, exactly like mobile.css hides the tab bar there —
     // one screen at a time is the whole shape of this surface.
     val pushed = onConversation || onSettings || onNotifications || onSubagent || onSchedules || onSnippets ||
-        onInstalls
+        onInstalls || onPreview
     val showTabs = !pushed
 
     val title = when {
@@ -332,6 +337,10 @@ fun TgxCodeRoot(
         runCatching { uriHandler.openUri(url) }.onFailure { vm.reportUnopenableUrl(url) }
     }
 
+    val openPreview: (String, Int) -> Unit = { sessionId, port ->
+        nav.navigate(DevPreview(sessionId, port)) { launchSingleTop = true }
+    }
+
     val askingSessions = board?.sessions.orEmpty()
         .filter { it.ask != null }
         .map { it.sessionId }
@@ -344,7 +353,9 @@ fun TgxCodeRoot(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             snackbarHost = { SnackbarHost(snackbar) },
-            topBar = {
+            topBar = topBar@{
+                // The preview draws a bar of its own, and the page wants the height.
+                if (onPreview) return@topBar
                 val remote = health?.remote == true
                 // Degraded outranks remote rather than stacking with it: polling only
                 // happens remotely, so the two would say overlapping things, and only one
@@ -546,6 +557,7 @@ fun TgxCodeRoot(
                                 secret = secretActions,
                                 prs = prs,
                                 onOptions = vm::openSessionSheet,
+                                onPreview = openPreview,
                                 showArchived = showArchived,
                                 onShowArchivedChanged = { showArchived = it },
                             )
@@ -660,7 +672,14 @@ fun TgxCodeRoot(
                                     )
                                 }
                             }
+                            val previewPorts = board?.previewPorts(sessionId).orEmpty()
                             if (isOrch && overview) {
+                                // The conversation draws these in its own header.
+                                PreviewChips(
+                                    previewPorts,
+                                    onOpen = { openPreview(sessionId, it) },
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = Metrics.ScreenPadding),
+                                )
                                 OrchestratorScreen(
                                     payload = orchPayload,
                                     orchState = shown?.runner?.state,
@@ -756,6 +775,8 @@ fun TgxCodeRoot(
                                 jumpToAnchor = imageJump,
                                 onAnchorTaken = { imageJump = null },
                                 onNotice = vm::notice,
+                                previewPorts = previewPorts,
+                                onPreview = { openPreview(sessionId, it) },
                             )
                         }
                     }
@@ -784,6 +805,16 @@ fun TgxCodeRoot(
                                 vm.openAgent(route.sessionId, toolUseId, title)
                                 nav.navigate(Subagent(route.sessionId, toolUseId))
                             },
+                        )
+                    }
+                    composable<DevPreview> { backStackEntry ->
+                        val route = backStackEntry.toRoute<DevPreview>()
+                        PreviewScreen(
+                            sessionId = route.sessionId,
+                            port = route.port,
+                            ticket = vm.api::previewTicket,
+                            onExternal = openUrl,
+                            onClose = { nav.popBackStack() },
                         )
                     }
                     composable<Notifications> {
@@ -832,7 +863,10 @@ fun TgxCodeRoot(
                             onAccessSecretChanged = vm::onAccessSecret,
                             onTest = vm::test,
                             onSave = vm::save,
-                            onForget = vm::forget,
+                            onForget = {
+                                vm.forget()
+                                clearPreviewData()
+                            },
                             onStayConnectedChanged = onStayConnected,
                             onInstallAppsChanged = vm::setInstallApps,
                             onThinkingExpandedChanged = { vm.setThinkingExpanded(it) },
