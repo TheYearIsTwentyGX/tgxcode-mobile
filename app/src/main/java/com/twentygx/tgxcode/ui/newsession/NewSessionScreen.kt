@@ -182,6 +182,14 @@ fun NewSessionScreen(
      */
     onSendToOrchestrator: (() -> Unit)? = null,
     onSendDraftToOrchestrator: ((Draft) -> Unit)? = null,
+    /** Where is a folder Start will make. Null for an existing one, [cwd]. */
+    newProject: NewProjectForm? = null,
+    /** Folders a new project could go in, the default first — [projectParents]. */
+    projectParents: List<String> = emptyList(),
+    /** Offer New project… at all: the desk's `projects.fromPhone`. */
+    canCreateProject: Boolean = false,
+    onNewProject: (String) -> Unit = {},
+    onNewProjectChanged: (NewProjectForm) -> Unit = {},
 ) {
     var dirMenu by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
@@ -209,7 +217,8 @@ fun NewSessionScreen(
     }
 
     val busy = starting || savingDraft
-    val ready = !cwd.isNullOrBlank() && (prompt.isNotBlank() || attachments.isNotEmpty())
+    val whereReady = if (newProject != null) projectNameProblem(newProject.name) == null else !cwd.isNullOrBlank()
+    val ready = whereReady && (prompt.isNotBlank() || attachments.isNotEmpty())
 
     Column(
         modifier
@@ -260,7 +269,7 @@ fun NewSessionScreen(
                 onClick = { dirMenu = true },
                 modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.FieldHeight),
             ) {
-                com.twentygx.tgxcode.ui.theme.projectAccent(cwd)?.let { c ->
+                com.twentygx.tgxcode.ui.theme.projectAccent(newProject?.path ?: cwd)?.let { c ->
                     Box(
                         Modifier
                             .padding(end = 8.dp)
@@ -269,7 +278,10 @@ fun NewSessionScreen(
                     )
                 }
                 Text(
-                    dirs.firstOrNull { it.path == cwd }?.label ?: cwd ?: "Pick a directory",
+                    when {
+                        newProject != null -> "New project"
+                        else -> dirs.firstOrNull { it.path == cwd }?.label ?: cwd ?: "Pick a directory"
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -281,7 +293,26 @@ fun NewSessionScreen(
                         onClick = { dirMenu = false; onCwdChanged(dir.path) },
                     )
                 }
+                if (canCreateProject) {
+                    HorizontalDivider(color = tgx.outlineSoft, thickness = 1.dp)
+                    DropdownMenuItem(
+                        text = { Text("New project…", color = MaterialTheme.colorScheme.primary) },
+                        onClick = {
+                            dirMenu = false
+                            onNewProject(projectParents.firstOrNull() ?: HOME)
+                        },
+                    )
+                }
             }
+        }
+
+        if (newProject != null) {
+            NewProjectFields(
+                form = newProject,
+                parents = projectParents,
+                enabled = !busy,
+                onChange = onNewProjectChanged,
+            )
         }
 
         Text("Mode", style = MaterialTheme.typography.labelMedium, color = tgx.textMuted)
@@ -393,7 +424,8 @@ fun NewSessionScreen(
         // writes a file, and they should not look like the same weight of decision.
         OutlinedButton(
             onClick = onSaveDraft,
-            enabled = !busy && ready,
+            // A draft names a folder that exists; this one is made by Start.
+            enabled = !busy && ready && newProject == null,
             shape = Pill,
             modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.PrimaryButtonHeight),
         ) {
@@ -411,13 +443,14 @@ fun NewSessionScreen(
         if (onSendToOrchestrator != null) {
             OutlinedButton(
                 onClick = onSendToOrchestrator,
-                enabled = !busy && ready && !orchestrator && attachments.isEmpty(),
+                enabled = !busy && ready && !orchestrator && attachments.isEmpty() && newProject == null,
                 shape = Pill,
                 modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.PrimaryButtonHeight),
             ) { Text("Send to orchestrator…") }
             when {
                 orchestrator -> "Untick “Start as an orchestrator” to hand this over — a worker cannot be one."
                 attachments.isNotEmpty() -> "A task cannot carry attachments."
+                newProject != null -> "Start it here to make the project first — a task needs a folder that exists."
                 else -> null
             }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = tgx.textFaint) }
         }
@@ -544,6 +577,60 @@ private fun DraftRow(
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Send to orchestrator…") }
+        }
+    }
+}
+
+/**
+ * Name, where, and git — the three things `POST /api/projects/new` takes. The folder is
+ * made when Start is pressed, so nothing here touches the desktop.
+ */
+@Composable
+private fun NewProjectFields(
+    form: NewProjectForm,
+    parents: List<String>,
+    enabled: Boolean,
+    onChange: (NewProjectForm) -> Unit,
+) {
+    var parentMenu by remember { mutableStateOf(false) }
+    val problem = projectNameProblem(form.name).takeIf { form.name.isNotEmpty() }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = form.name,
+            onValueChange = { onChange(form.copy(name = it)) },
+            enabled = enabled,
+            singleLine = true,
+            label = { Text("Project name") },
+            isError = problem != null,
+            supportingText = problem?.let { { Text(it) } },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text("In", style = MaterialTheme.typography.labelMedium, color = tgx.textMuted)
+        Box {
+            OutlinedButton(
+                onClick = { parentMenu = true },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.FieldHeight),
+            ) { Text(form.parent, maxLines = 1, overflow = TextOverflow.StartEllipsis) }
+            DropdownMenu(expanded = parentMenu, onDismissRequest = { parentMenu = false }) {
+                parents.forEach { parent ->
+                    DropdownMenuItem(
+                        text = { Text(parent, maxLines = 1, overflow = TextOverflow.StartEllipsis) },
+                        onClick = { parentMenu = false; onChange(form.copy(parent = parent)) },
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = form.git, onCheckedChange = { onChange(form.copy(git = it)) }, enabled = enabled)
+            Text("Set up git", style = MaterialTheme.typography.bodySmall, color = tgx.textMuted)
+        }
+        if (form.name.isNotBlank() && problem == null) {
+            Text(
+                "Start makes ${form.path}",
+                style = MaterialTheme.typography.bodySmall,
+                color = tgx.textFaint,
+            )
         }
     }
 }

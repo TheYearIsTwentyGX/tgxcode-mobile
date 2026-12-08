@@ -64,6 +64,10 @@ class StatusStore(
     private val _secretsAllowRemote = MutableStateFlow<Boolean?>(null)
     val secretsAllowRemote: StateFlow<Boolean?> = _secretsAllowRemote.asStateFlow()
 
+    /** `projects.fromPhone` — whether Start a session offers New project. False until prefs say. */
+    private val _projectsFromPhone = MutableStateFlow(false)
+    val projectsFromPhone: StateFlow<Boolean> = _projectsFromPhone.asStateFlow()
+
     private val _refreshingQuota = MutableStateFlow(false)
     val refreshingQuota: StateFlow<Boolean> = _refreshingQuota.asStateFlow()
 
@@ -87,6 +91,7 @@ class StatusStore(
 
     private fun applyPrefs(prefs: Prefs) {
         _projectColors.value = prefs.projects?.colors.orEmpty()
+        _projectsFromPhone.value = prefs.projects?.fromPhone == true
         prefs.sudo?.let { _sudoAllowRemote.value = it.allowRemote }
         prefs.secrets?.let { _secretsAllowRemote.value = it.allowRemote }
     }

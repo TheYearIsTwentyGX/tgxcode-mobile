@@ -3,6 +3,8 @@ package com.twentygx.tgxcode.data.net
 import com.twentygx.tgxcode.core.ApiResult
 import com.twentygx.tgxcode.core.AppJson
 import com.twentygx.tgxcode.core.Tgx
+import com.twentygx.tgxcode.data.model.CreateProjectRequest
+import com.twentygx.tgxcode.data.model.CreateProjectResponse
 import com.twentygx.tgxcode.data.model.CreateSessionRequest
 import com.twentygx.tgxcode.data.model.CreateSessionResponse
 import com.twentygx.tgxcode.data.model.DraftBody
@@ -401,6 +403,13 @@ class BridgeApi(
 
     suspend fun subscribe(body: SubscribeRequest): ApiResult<JsonObject> =
         post("api/subscribe", body, serializer())
+
+    /**
+     * A new project folder, and git if asked; nothing else. `403` with `remote` when the
+     * desk has `projects.fromPhone` off, `409` for a folder already there and not empty.
+     */
+    suspend fun createProject(body: CreateProjectRequest): ApiResult<CreateProjectResponse> =
+        post("api/projects/new", body, serializer())
 
     suspend fun createSession(body: CreateSessionRequest): ApiResult<CreateSessionResponse> =
         post("api/sessions", body, serializer())

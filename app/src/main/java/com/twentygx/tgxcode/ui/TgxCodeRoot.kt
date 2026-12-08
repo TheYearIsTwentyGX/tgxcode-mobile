@@ -90,6 +90,7 @@ import com.twentygx.tgxcode.ui.orchestrator.WorkerBanner
 import com.twentygx.tgxcode.ui.orchestrator.needsCount
 import com.twentygx.tgxcode.ui.orchestrator.needsYou
 import com.twentygx.tgxcode.data.model.Draft
+import com.twentygx.tgxcode.ui.newsession.projectParents
 import com.twentygx.tgxcode.ui.newsession.recentDirs
 import com.twentygx.tgxcode.ui.sessions.PrSheet
 import com.twentygx.tgxcode.ui.sessions.SessionActionsSheet
@@ -163,6 +164,7 @@ fun TgxCodeRoot(
     val answering by vm.answering.collectAsStateWithLifecycle()
     val sudoAnswering by vm.sudoAnswering.collectAsStateWithLifecycle()
     val sudoAllowRemote by vm.status.sudoAllowRemote.collectAsStateWithLifecycle()
+    val projectsFromPhone by vm.status.projectsFromPhone.collectAsStateWithLifecycle()
     val secretAnswering by vm.secretAnswering.collectAsStateWithLifecycle()
     val secretsAllowRemote by vm.status.secretsAllowRemote.collectAsStateWithLifecycle()
     val settingsUi by vm.settingsUi.collectAsStateWithLifecycle()
@@ -621,6 +623,11 @@ fun TgxCodeRoot(
                                 .takeIf { !orchList.isNullOrEmpty() },
                             onSendDraftToOrchestrator = { d: Draft -> picking = PickTarget.FromDraft(d) }
                                 .takeIf { !orchList.isNullOrEmpty() },
+                            newProject = newSession.newProject,
+                            projectParents = remember(dirs) { projectParents(dirs) },
+                            canCreateProject = projectsFromPhone,
+                            onNewProject = vm::startNewProject,
+                            onNewProjectChanged = vm::setNewProject,
                         )
                     }
                     composable<Conversation> { backStackEntry ->

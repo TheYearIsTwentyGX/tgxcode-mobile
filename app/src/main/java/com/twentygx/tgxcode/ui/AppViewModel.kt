@@ -42,6 +42,8 @@ import com.twentygx.tgxcode.data.settings.SettingsStore
 import com.twentygx.tgxcode.di.AppContainer
 import com.twentygx.tgxcode.service.BridgeService
 import com.twentygx.tgxcode.service.InstallNotifications
+import com.twentygx.tgxcode.ui.newsession.NewProjectForm
+import com.twentygx.tgxcode.ui.newsession.projectNameProblem
 import com.twentygx.tgxcode.ui.sessions.PrSheetState
 import com.twentygx.tgxcode.ui.settings.ProbeResult
 import com.twentygx.tgxcode.ui.settings.SettingsUiState
@@ -996,7 +998,19 @@ class AppViewModel(
         // new folder's session would not resolve; hold it again so Start re-sends it.
         val files = if (cwd == state.cwd) state.attachments
         else state.attachments.map { if (it.state is StageState.Ready) it.copy(state = StageState.Held) else it }
-        _newSession.value = state.copy(cwd = cwd, attachments = files)
+        _newSession.value = state.copy(cwd = cwd, attachments = files, newProject = null)
+    }
+
+    /** Where → New project…: a folder Start will make, in [parent]. */
+    fun startNewProject(parent: String) {
+        val state = _newSession.value
+        if (state.newProject != null) return
+        val files = state.attachments.map { if (it.state is StageState.Ready) it.copy(state = StageState.Held) else it }
+        _newSession.value = state.copy(newProject = NewProjectForm(parent = parent), attachments = files, error = null)
+    }
+
+    fun setNewProject(form: NewProjectForm) {
+        _newSession.value = _newSession.value.copy(newProject = form)
     }
 
     /** Held, not uploaded: there is no session yet, and the folder can still change. */
@@ -1038,10 +1052,21 @@ class AppViewModel(
         }
         _newSession.value = state.copy(starting = true, error = null)
 
+        // A new project's folder first: uploads go into it, and the session starts in it.
+        // Once it exists the form points at it as an ordinary folder, so a later failure
+        // and a second Start does not try to make it again.
+        val cwd = state.newProject?.let { form ->
+            val made = repo.createProject(form.path, form.git).getOrElse { error ->
+                _newSession.value = _newSession.value.copy(starting = false, error = error.message)
+                return@launch
+            }
+            _newSession.value = _newSession.value.copy(cwd = made, newProject = null)
+            made
+        } ?: state.cwd.orEmpty()
+
         // Upload, then create — the order the bridge asks for. One at a time, and a
         // failure stops the start: a session begun without a file its first message
         // talks about is worse than one not begun yet.
-        val cwd = state.cwd.orEmpty()
         for (file in state.attachments.filter { it.state !is StageState.Ready }) {
             updateNew { list -> list.map { if (it.id == file.id) it.copy(state = StageState.Uploading) else it } }
             upload(UploadTarget.Folder(cwd), file, ::updateNew).join()
@@ -1234,6 +1259,7 @@ class AppViewModel(
         val state = _newSession.value
         val invalid = state.validate()
             ?: "A draft cannot hold files. Remove them, or Start it now.".takeIf { state.attachments.isNotEmpty() }
+            ?: "A draft needs a folder that exists. Start it now to make the project.".takeIf { state.newProject != null }
         if (invalid != null) {
             _newSession.value = state.copy(error = invalid)
             return@launch
@@ -1345,11 +1371,15 @@ data class NewSessionUiState(
     /** Set while the form is showing a saved draft rather than a blank session. */
     val editingDraftId: String? = null,
     val savingDraft: Boolean = false,
+    /** Where is a project Start will make, rather than [cwd]. */
+    val newProject: NewProjectForm? = null,
 ) {
     val busy: Boolean get() = starting || savingDraft
 
     /** The one set of rules, so Start and Save cannot come to different verdicts. */
     fun validate(): String? = when {
+        newProject != null -> projectNameProblem(newProject.name)
+            ?: "A session needs a first message.".takeIf { prompt.isBlank() && attachments.isEmpty() }
         cwd.isNullOrBlank() -> "Pick a directory first."
         prompt.isBlank() && attachments.isEmpty() -> "A session needs a first message."
         else -> null
