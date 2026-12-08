@@ -159,6 +159,29 @@ data class SubscribeRequest(
 )
 
 @Serializable
+data class CreateProjectRequest(
+    val path: String,
+    /** `git init -b main` in it. */
+    val git: Boolean,
+)
+
+/** `POST /api/projects/new`. `ok` false with a `200` is a folder made and a git step that failed. */
+@Serializable
+data class CreateProjectResponse(
+    val ok: Boolean = false,
+    val path: String,
+    val steps: List<ProjectStep> = emptyList(),
+)
+
+@Serializable
+data class ProjectStep(
+    val step: String,
+    val ok: Boolean = false,
+    val skipped: Boolean = false,
+    val detail: String? = null,
+)
+
+@Serializable
 data class CreateSessionRequest(
     val cwd: String,
     val prompt: String,

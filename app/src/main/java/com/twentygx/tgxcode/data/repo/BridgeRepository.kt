@@ -13,6 +13,7 @@ import com.twentygx.tgxcode.data.model.AttachmentRef
 import com.twentygx.tgxcode.data.model.AgentFollow
 import com.twentygx.tgxcode.data.model.Ask
 import com.twentygx.tgxcode.data.model.CardRunner
+import com.twentygx.tgxcode.data.model.CreateProjectRequest
 import com.twentygx.tgxcode.data.model.CreateSessionRequest
 import com.twentygx.tgxcode.data.model.Decision
 import com.twentygx.tgxcode.data.model.Draft
@@ -2034,6 +2035,22 @@ class BridgeRepository(
             PermissionRequestBody(requestId = ask.requestId, decision = decision),
         )
     }
+
+    /**
+     * Make a new project folder. Succeeds with the folder's absolute path whenever the
+     * folder now exists — a failed `git init` is not a reason to stop, since the folder
+     * cannot be made a second time; it is logged and the session starts anyway.
+     */
+    suspend fun createProject(path: String, git: Boolean): Result<String> =
+        when (val result = api.createProject(CreateProjectRequest(path = path, git = git))) {
+            is ApiResult.Ok -> {
+                result.value.steps.firstOrNull { !it.ok && !it.skipped }?.let {
+                    report("${result.value.path} was made, but ${it.step} failed: ${it.detail ?: "no reason given"}", isError = true)
+                }
+                Result.success(result.value.path)
+            }
+            else -> Result.failure(IllegalStateException(result.message()))
+        }
 
     /**
      * @param model `""` or null for inherit; both leave the field out.

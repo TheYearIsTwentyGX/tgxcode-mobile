@@ -22,4 +22,9 @@ data class Prefs(
 data class ProjectPrefs(
     /** Keyed by project **path**, not the name the rail draws — two checkouts can share a name. */
     val colors: Map<String, String> = emptyMap(),
+    /**
+     * `projects.fromPhone` — whether this phone may make a new project folder. Null from a
+     * bridge too old to have `POST /api/projects/new`, which is read as no.
+     */
+    val fromPhone: Boolean? = null,
 )
