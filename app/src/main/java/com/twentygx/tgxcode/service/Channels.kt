@@ -7,7 +7,7 @@ import androidx.core.content.getSystemService
 import com.twentygx.tgxcode.R
 
 /**
- * Five channels, split so the user can mute the chatter and keep the one that
+ * Six channels, split so the user can mute the chatter and keep the one that
  * matters. Importance is user-owned after creation, so these are created once and
  * never touched again — if the user has lowered [ASKS], the Settings screen says so
  * rather than trying to put it back.
@@ -15,6 +15,13 @@ import com.twentygx.tgxcode.R
 object Channels {
     /** A session is blocked on you. The one channel that must not be quiet. */
     const val ASKS = "asks"
+
+    /**
+     * A notification you asked an agent for ("tell me when the run finishes"): a row of
+     * `type: "requested"`. Its own channel so it can be tuned or silenced in the system's
+     * settings without touching the others, and loud because you asked for it.
+     */
+    const val REQUESTED = "requested"
 
     /** The ongoing foreground-service notice. */
     const val CONNECTION = "connection"
@@ -38,6 +45,18 @@ object Channels {
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
                 description = context.getString(R.string.channel_asks_desc)
+                enableVibration(true)
+                setShowBadge(true)
+            },
+        )
+
+        manager.createNotificationChannel(
+            NotificationChannel(
+                REQUESTED,
+                context.getString(R.string.channel_requested_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.channel_requested_desc)
                 enableVibration(true)
                 setShowBadge(true)
             },

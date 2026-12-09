@@ -55,6 +55,8 @@ class SettingsStore(private val context: Context) {
          * screen's choice, and a phone reads a transcript differently.
          */
         val THINKING_EXPANDED = booleanPreferencesKey("thinking_expanded")
+        /** The newest requested notification shown, epoch millis: the catch-up's watermark. */
+        val REQUESTED_SEEN_AT = longPreferencesKey("requested_seen_at")
     }
 
     /**
@@ -139,6 +141,16 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setLastConnectedAt(at: Long) {
         context.dataStore.edit { it[Keys.BG_CONNECTED_AT] = at }
+    }
+
+    /** Null until the first catch-up sets it — see `RequestedNotifier`. */
+    val requestedSeenAt: Flow<Long?> = context.dataStore.data.map { it[Keys.REQUESTED_SEEN_AT] }
+
+    suspend fun setRequestedSeenAt(at: Long) {
+        context.dataStore.edit { prefs ->
+            // Only forward: a late live event must not drag the watermark back.
+            if (at > (prefs[Keys.REQUESTED_SEEN_AT] ?: 0)) prefs[Keys.REQUESTED_SEEN_AT] = at
+        }
     }
 
     suspend fun setLastEventAt(at: Long) {

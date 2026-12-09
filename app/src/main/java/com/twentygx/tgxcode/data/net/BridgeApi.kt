@@ -6,6 +6,8 @@ import com.twentygx.tgxcode.core.Tgx
 import com.twentygx.tgxcode.data.model.CreateProjectRequest
 import com.twentygx.tgxcode.data.model.CreateProjectResponse
 import com.twentygx.tgxcode.data.model.CreateSessionRequest
+import com.twentygx.tgxcode.data.model.RequestedNotifyRequest
+import com.twentygx.tgxcode.data.model.TurnEndResponse
 import com.twentygx.tgxcode.data.model.CreateSessionResponse
 import com.twentygx.tgxcode.data.model.DraftBody
 import com.twentygx.tgxcode.data.model.DraftResponse
@@ -281,8 +283,25 @@ class BridgeApi(
     /**
      * @param scope `notable` (the default: loud rows only) or `all`.
      */
-    suspend fun notifications(scope: String = "notable", limit: Int = 200): ApiResult<NotificationsResponse> =
-        get("api/notifications", serializer(), "scope" to scope, "limit" to limit.toString())
+    suspend fun notifications(
+        scope: String = "notable",
+        limit: Int = 200,
+        type: String? = null,
+    ): ApiResult<NotificationsResponse> =
+        get("api/notifications", serializer(), "scope" to scope, "limit" to limit.toString(), "type" to type)
+
+    /**
+     * Arm a requested notification for the session's next turn end. `409 {duplicate}` for
+     * the same words within 15 minutes, `429 {retryAfterMs}` past the bridge's ration.
+     */
+    suspend fun armTurnEnd(body: RequestedNotifyRequest): ApiResult<JsonObject> =
+        post("api/notify/requested", body, serializer())
+
+    suspend fun turnEndArmed(sessionId: String): ApiResult<TurnEndResponse> =
+        get("api/notify/requested", serializer(), "sessionId" to sessionId)
+
+    suspend fun cancelTurnEnd(sessionId: String): ApiResult<JsonObject> =
+        delete("api/notify/requested", serializer(), "sessionId" to sessionId)
 
     /** Shells out to `git status` behind a 15s cache; `refresh` drops it for this directory. */
     suspend fun changes(sessionId: String, refresh: Boolean = false): ApiResult<Changes> =
@@ -871,8 +890,9 @@ class BridgeApi(
     private suspend fun <T> delete(
         path: String,
         deserializer: KSerializer<T>,
+        vararg query: Pair<String, String?>,
     ): ApiResult<T> = execute(deserializer, clients.api) { config ->
-        Request.Builder().url(config.url(path)).delete().build()
+        Request.Builder().url(config.url(path, *query)).delete().build()
     }
 
     /** [BridgeConfig.encryptedOrigin] of the bridge in use. False with none, which sends nothing either. */
