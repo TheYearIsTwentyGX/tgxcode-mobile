@@ -568,6 +568,31 @@ class AppViewModel(
     }
 
     /**
+     * Sessions with a turn-end notification armed, as last asked of the bridge. Read when
+     * the ⋮ menu opens rather than tracked, since it fires and disarms on the desktop's
+     * side; a session missing from the map is unknown, and the menu offers to arm it.
+     */
+    private val _turnEndArmed = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val turnEndArmed: StateFlow<Map<String, Boolean>> = _turnEndArmed.asStateFlow()
+
+    fun refreshTurnEnd(sessionId: String) = viewModelScope.launch {
+        repo.turnEndArmed(sessionId)?.let { _turnEndArmed.value = _turnEndArmed.value + (sessionId to it) }
+    }
+
+    fun toggleTurnEnd(sessionId: String) = viewModelScope.launch {
+        val armed = _turnEndArmed.value[sessionId] == true
+        if (armed) {
+            if (repo.cancelTurnEnd(sessionId)) {
+                _turnEndArmed.value = _turnEndArmed.value + (sessionId to false)
+                repo.report("Turn-end notification cancelled")
+            }
+        } else if (repo.armTurnEnd(sessionId)) {
+            _turnEndArmed.value = _turnEndArmed.value + (sessionId to true)
+            repo.report("You'll be notified when this turn ends")
+        }
+    }
+
+    /**
      * A snippet that sends itself: straight to the session, leaving the box — and
      * whatever is half-typed in it — exactly as it was.
      *

@@ -165,6 +165,7 @@ fun TgxCodeRoot(
     val sudoAnswering by vm.sudoAnswering.collectAsStateWithLifecycle()
     val sudoAllowRemote by vm.status.sudoAllowRemote.collectAsStateWithLifecycle()
     val projectsFromPhone by vm.status.projectsFromPhone.collectAsStateWithLifecycle()
+    val turnEndArmed by vm.turnEndArmed.collectAsStateWithLifecycle()
     val secretAnswering by vm.secretAnswering.collectAsStateWithLifecycle()
     val secretsAllowRemote by vm.status.secretsAllowRemote.collectAsStateWithLifecycle()
     val settingsUi by vm.settingsUi.collectAsStateWithLifecycle()
@@ -419,7 +420,10 @@ fun TgxCodeRoot(
                             }
                             if (onConversation && conversation != null) {
                                 Box {
-                                    IconButton(onClick = { overflowOpen = true }) {
+                                    IconButton(onClick = {
+                                        overflowOpen = true
+                                        conversation?.let { vm.refreshTurnEnd(it.sessionId) }
+                                    }) {
                                         Icon(Icons.Default.MoreVert, contentDescription = "More")
                                     }
                                     DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
@@ -435,6 +439,15 @@ fun TgxCodeRoot(
                                             text = { Text("Scheduled messages") },
                                             onClick = { overflowOpen = false; laterOpen = true },
                                         )
+                                        conversation?.let { open ->
+                                            val armed = turnEndArmed[open.sessionId] == true
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(if (armed) "Cancel turn-end notification" else "Notify me when this turn ends")
+                                                },
+                                                onClick = { overflowOpen = false; vm.toggleTurnEnd(open.sessionId) },
+                                            )
+                                        }
                                         // Only with a process to replace: with none, the next
                                         // send starts one with today's tools anyway.
                                         conversation?.takeIf { it.runner?.hasProcess == true }?.let { live ->

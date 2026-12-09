@@ -6,6 +6,8 @@
     <!-- Notification channels -->
     <string name="channel_asks_name">Permission requests</string>
     <string name="channel_asks_desc">A session is blocked waiting for your answer.</string>
+    <string name="channel_requested_name">Requested notifications</string>
+    <string name="channel_requested_desc">Notifications you asked an agent to send</string>
     <string name="channel_connection_name">Background connection</string>
     <string name="channel_connection_desc">The ongoing notice that TGXCode is holding a connection to the bridge.</string>
     <string name="channel_activity_name">Session activity</string>

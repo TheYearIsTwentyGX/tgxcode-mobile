@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
 import com.twentygx.tgxcode.MainActivity
 import com.twentygx.tgxcode.R
+import com.twentygx.tgxcode.data.model.NotificationRow
 import com.twentygx.tgxcode.data.model.Ask
 import com.twentygx.tgxcode.data.model.AskKind
 import com.twentygx.tgxcode.data.model.Decision
@@ -242,6 +243,34 @@ object AskNotifications {
         (ask.name + ask.why.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty()).take(240)
 
     private const val STALLED_ID_BASE = 3000
+    private const val REQUESTED_TAG = "requested"
+
+    /**
+     * A notification you asked an agent for — a `type: "requested"` row, whose `title` is
+     * the agent's and `summary` its message. On its own channel, and posted whatever is on
+     * screen, the session included: you asked for it.
+     *
+     * Tagged and numbered by the row id, so the live event and a catch-up that both see the
+     * same row replace one notification rather than stacking two.
+     */
+    @SuppressLint("MissingPermission")
+    fun showRequested(context: Context, row: NotificationRow) {
+        val manager = context.getSystemService<NotificationManager>() ?: return
+        val text = row.summary?.takeIf { it.isNotBlank() }
+        val builder = NotificationCompat.Builder(context, Channels.REQUESTED)
+            .setSmallIcon(R.drawable.ic_stat_ask)
+            .setContentTitle(row.title?.takeIf { it.isNotBlank() } ?: "Requested notification")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSubText(row.project)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setWhen(row.at.takeIf { it > 0 } ?: System.currentTimeMillis())
+            .setShowWhen(true)
+            .setAutoCancel(true)
+        row.sessionId?.let { builder.setContentIntent(openIntent(context, it)) }
+        manager.notify(REQUESTED_TAG, row.id.hashCode(), builder.build())
+    }
 
     private fun stalledIdFor(sessionId: String): Int = STALLED_ID_BASE + sessionId.hashCode().and(0x3FF)
 

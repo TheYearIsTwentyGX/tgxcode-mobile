@@ -156,6 +156,33 @@ data class SubscribeRequest(
      * keep arriving while a conversation is open.
      */
     val overview: Boolean = true,
+    /**
+     * This phone shows requested notifications, so the bridge counts it in what it tells
+     * an agent (`delivered.windows`). Sent on every subscribe: absent leaves it as it was.
+     */
+    @kotlinx.serialization.EncodeDefault val requested: Boolean = true,
+)
+
+/** `POST /api/notify/requested`. Title 1–80 and message 1–200 characters. */
+@Serializable
+data class RequestedNotifyRequest(
+    val sessionId: String,
+    val title: String,
+    val message: String,
+    /** `"now"` or `"turn-end"`. */
+    @kotlinx.serialization.EncodeDefault
+    @kotlinx.serialization.SerialName("when") val whenToSend: String = "turn-end",
+)
+
+/** `GET /api/notify/requested?sessionId=`. */
+@Serializable
+data class TurnEndResponse(val armed: ArmedNotification? = null)
+
+@Serializable
+data class ArmedNotification(
+    val title: String? = null,
+    val message: String? = null,
+    val armedAt: Long = 0,
 )
 
 @Serializable

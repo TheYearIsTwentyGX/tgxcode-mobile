@@ -15,6 +15,7 @@ import com.twentygx.tgxcode.data.model.Ask
 import com.twentygx.tgxcode.data.model.CardRunner
 import com.twentygx.tgxcode.data.model.CreateProjectRequest
 import com.twentygx.tgxcode.data.model.CreateSessionRequest
+import com.twentygx.tgxcode.data.model.RequestedNotifyRequest
 import com.twentygx.tgxcode.data.model.Decision
 import com.twentygx.tgxcode.data.model.Draft
 import com.twentygx.tgxcode.data.model.DraftBody
@@ -2081,6 +2082,38 @@ class BridgeRepository(
             else -> Result.failure(IllegalStateException(result.message()))
         }
     }
+
+    // ------------------------------------------------- turn-end notification
+
+    /** Whether the session has a turn-end requested notification armed. Null when unknown. */
+    suspend fun turnEndArmed(sessionId: String): Boolean? =
+        api.turnEndArmed(sessionId).getOrNull()?.let { it.armed != null }
+
+    /**
+     * Arm a requested notification for the session's next turn end, titled
+     * "Turn finished" with the session's name as its message. True when armed.
+     */
+    suspend fun armTurnEnd(sessionId: String): Boolean {
+        val name = titleOf(sessionId)?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() } ?: "A session"
+        val body = RequestedNotifyRequest(sessionId = sessionId, title = "Turn finished", message = name.take(200))
+        return when (val result = api.armTurnEnd(body)) {
+            is ApiResult.Ok -> true
+            else -> {
+                report("Could not arm the notification: ${result.message()}", isError = true)
+                false
+            }
+        }
+    }
+
+    /** True when nothing is armed any more. */
+    suspend fun cancelTurnEnd(sessionId: String): Boolean =
+        when (val result = api.cancelTurnEnd(sessionId)) {
+            is ApiResult.Ok -> true
+            else -> {
+                report("Could not cancel the notification: ${result.message()}", isError = true)
+                false
+            }
+        }
 
     // ------------------------------------------------------------------ tasks
 

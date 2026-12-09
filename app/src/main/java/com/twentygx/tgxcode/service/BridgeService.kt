@@ -126,6 +126,10 @@ class BridgeService : Service() {
             launch { watchConnection(app) }
             launch { watchAsks(app) }
             launch { watchStalls(app) }
+            launch {
+                val c = app.container
+                RequestedNotifier(this@BridgeService, c.repository, c.api, c.settings).run()
+            }
         }
     }
 
