@@ -114,7 +114,8 @@ object RequestedConversation {
         val style = current(manager) ?: newStyle()
         if (text.isNotBlank()) {
             val line = if (failure == null) text else "Not sent ($failure): $text"
-            style.addMessage(NotificationCompat.MessagingStyle.Message(line, System.currentTimeMillis(), null as Person?))
+            // Sent as the chat's own user, which is what a reply reads back as anyway.
+            style.addMessage(NotificationCompat.MessagingStyle.Message(line, System.currentTimeMillis(), style.user))
             trim(style)
         }
         manager.notify(

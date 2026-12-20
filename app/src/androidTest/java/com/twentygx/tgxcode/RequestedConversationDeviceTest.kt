@@ -18,7 +18,6 @@ import com.twentygx.tgxcode.service.RequestedChat
 import com.twentygx.tgxcode.service.RequestedConversation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -87,8 +86,10 @@ class RequestedConversationDeviceTest {
     fun aSentReplyJoinsTheChatAsYours() {
         RequestedConversation.postAgentMessage(context, row("1", "s1", "Build", "Green"), "s1", "Fix the build", null, emptyMap())
         RequestedConversation.postReply(context, "s1", "Fix the build", "Ship it", failure = null)
-        val last = style().messages.last()
-        assertNull("from you", last.person)
+        val style = style()
+        val last = style.messages.last()
+        assertEquals("from you", style.user.name.toString(), (last.person ?: style.user).name.toString())
+        assertEquals("You", style.user.name.toString())
         assertEquals("Ship it", last.text.toString())
         assertEquals(2, style().messages.size)
     }
