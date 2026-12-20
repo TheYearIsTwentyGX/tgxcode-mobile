@@ -1247,6 +1247,9 @@ class BridgeRepository(
                 offset = open?.offset ?: 0,
                 agent = agent?.let { AgentFollow(it.toolUseId, it.log.offset) },
                 overview = true,
+                // The app posts one wherever the stream is open: it is the process's own
+                // collector, not the foreground service's. See `RequestedNotifier`.
+                requested = true,
             ),
         )
         // 404 means the clientId died with the stream; a fresh subscribe cannot fix

@@ -7,7 +7,7 @@ import androidx.core.content.getSystemService
 import com.twentygx.tgxcode.R
 
 /**
- * Five channels, split so the user can mute the chatter and keep the one that
+ * Six channels, split so the user can mute the chatter and keep the one that
  * matters. Importance is user-owned after creation, so these are created once and
  * never touched again — if the user has lowered [ASKS], the Settings screen says so
  * rather than trying to put it back.
@@ -27,6 +27,13 @@ object Channels {
 
     /** How a phone install ended. Quiet: you asked for it at the desk. */
     const val INSTALL_RESULTS = "install_results"
+
+    /**
+     * A notification the user asked an agent to send ("tell me when the run finishes").
+     * Its own channel so exactly this kind can be tuned or silenced in the system's
+     * settings. Id, name and description are the ones `docs/api.md` gives.
+     */
+    const val REQUESTED = "requested"
 
     fun create(context: Context) {
         val manager = context.getSystemService<NotificationManager>() ?: return
@@ -84,6 +91,18 @@ object Channels {
             ).apply {
                 description = context.getString(R.string.channel_install_results_desc)
                 setShowBadge(false)
+            },
+        )
+
+        manager.createNotificationChannel(
+            NotificationChannel(
+                REQUESTED,
+                context.getString(R.string.channel_requested_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.channel_requested_desc)
+                enableVibration(true)
+                setShowBadge(true)
             },
         )
     }

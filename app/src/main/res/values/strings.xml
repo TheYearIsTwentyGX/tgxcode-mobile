@@ -14,4 +14,8 @@
     <string name="channel_installs_desc">An app sent from the desktop is waiting for a tap, or for permission to install apps.</string>
     <string name="channel_install_results_name">Install results</string>
     <string name="channel_install_results_desc">An app sent from the desktop was installed, or could not be.</string>
+    <string name="channel_requested_name">Requested notifications</string>
+    <string name="channel_requested_desc">Notifications you asked an agent to send</string>
+    <string name="requested_fallback_title">Requested notification</string>
+    <string name="requested_fallback_text">Open the session to read it.</string>
 </resources>

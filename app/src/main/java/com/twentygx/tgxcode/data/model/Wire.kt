@@ -156,6 +156,12 @@ data class SubscribeRequest(
      * keep arriving while a conversation is open.
      */
     val overview: Boolean = true,
+    /**
+     * Whether this client shows requested notifications — the bridge counts the clients
+     * that said so in `delivered.windows`. Null is "left as it was", so it is sent on
+     * every subscribe: a `true` is not a default and is therefore encoded.
+     */
+    val requested: Boolean? = null,
 )
 
 @Serializable

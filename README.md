@@ -721,6 +721,22 @@ Left out, because the bridge refuses them to a remote caller: the worker drawer'
 "So far" digest (`…/orchestrator/read`) and a task's worktree hint. Per-orchestrator
 defaults live in prefs, which a phone cannot write either.
 
+### Requested notifications
+
+An agent can send you a notification you asked for ("tell me when the run finishes")
+with the `notify_user` tool. It arrives as a `notification` event whose row has
+`type: "requested"`, `title` the agent's title and `summary` its message. The app posts
+it on its own channel, **Requested notifications** (`requested`, high importance), so
+you can tune or silence exactly this kind in the system's settings. One notification
+per row, tapping it opens the session, and it shows even while that session is on
+screen. Every other row type is left alone.
+
+`RequestedNotifier` does this from the application scope, so it works whenever the
+stream is open, with *Stay connected* or without. `POST /api/subscribe` carries
+`requested: true` so the bridge counts the phone in `delivered.windows`. The value is
+always true: if you turn the channel off in system settings the bridge's count is one
+too high, which only means it reports a delivery that Android then swallowed.
+
 `StatusStore` (quota, history, colours), `WorkspaceStore` (scheduled messages,
 snippets, schedules) and `OrchestratorStore` (payloads, the orchestrator list) hang off `BridgeRepository`'s `events`, `resyncs` and `pollRounds`
 flows. So each feature owns its own state, and none of them adds a branch to the

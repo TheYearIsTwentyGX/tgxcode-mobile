@@ -294,7 +294,7 @@ object AskNotifications {
         else -> com.twentygx.tgxcode.ui.conversation.toolBody(ask.input).take(180)
     }
 
-    private fun openIntent(context: Context, sessionId: String): PendingIntent =
+    internal fun openIntent(context: Context, sessionId: String): PendingIntent =
         PendingIntent.getActivity(
             context,
             sessionId.hashCode(),
