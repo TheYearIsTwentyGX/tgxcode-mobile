@@ -34,6 +34,8 @@ class RequestedNotifier(
     private val repo: BridgeRepository,
     private val api: BridgeApi,
     private val settings: SettingsStore,
+    /** The desktop's project colours, for each agent's avatar. */
+    private val projectColors: () -> Map<String, String> = { emptyMap() },
 ) {
     private val lock = Mutex()
     private val posted = LinkedHashSet<String>()
@@ -68,7 +70,14 @@ class RequestedNotifier(
         }
         val show = selectRequested(rows, settings.requestedSeenAt.first() ?: 0, posted)
         for (row in show) {
-            AskNotifications.showRequested(context, row)
+            val session = row.sessionId?.let { id -> repo.sessions.value.firstOrNull { it.sessionId == id } }
+            AskNotifications.showRequested(
+                context,
+                row,
+                sessionTitle = row.sessionId?.let(repo::titleOf),
+                cwd = session?.cwd,
+                projectColors = projectColors(),
+            )
             posted += row.id
             if (posted.size > MAX_REMEMBERED) posted.remove(posted.first())
         }

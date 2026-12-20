@@ -34,10 +34,8 @@ import com.twentygx.tgxcode.data.model.restartOutcomeOf
 import com.twentygx.tgxcode.data.model.SessionSummary
 import com.twentygx.tgxcode.data.model.StreamEvent
 import com.twentygx.tgxcode.data.model.SubscribeRequest
-import com.twentygx.tgxcode.data.model.SecretOutcome
 import com.twentygx.tgxcode.data.model.SecretAsk
 import com.twentygx.tgxcode.data.model.SudoAsk
-import com.twentygx.tgxcode.data.model.SudoOutcome
 import com.twentygx.tgxcode.data.model.SuggestedTask
 import com.twentygx.tgxcode.data.model.SuggestionActRequest
 import com.twentygx.tgxcode.data.model.TaskStatus
@@ -937,84 +935,43 @@ class BridgeRepository(
 
             is StreamEvent.RunnerStatusChanged -> {
                 val id = event.status.sessionId ?: return
-                currentIf(id)?.let { open ->
-                    _conversation.value = open.copy(
-                        runner = event.status,
-                        // An ask can also *arrive* on runner-status, and this is the
-                        // path that catches one raised before we attached.
-                        ask = open.ask ?: event.status.pendingPermission
-                            ?.copy(sessionId = id),
-                    ).withSudoFrom(event.status).withSecretFrom(event.status)
-                }
+                currentIf(id)?.let { _conversation.value = it.applyLiveEvent(event) }
             }
 
-            // Announced for the notification layer whichever session it is in; drawn
-            // only in the open one. Never carries a password — no event does.
+            // Asks are announced for the notification layer whichever session they are
+            // in, and drawn only in the open one, by the rules in [applyLiveEvent]. None
+            // carries a password or a secret's value — no event does.
             is StreamEvent.SudoAsked -> {
                 val id = event.ask.sessionId ?: return
                 _askEvents.emit(event)
-                currentIf(id)?.let { open ->
-                    _conversation.value = open.copy(sudoAsk = event.ask, sudoOutcome = null)
-                }
+                currentIf(id)?.let { _conversation.value = it.applyLiveEvent(event) }
             }
 
             is StreamEvent.SudoResolved -> {
                 _askEvents.emit(event)
-                val id = event.sessionId ?: return
-                currentIf(id)?.let { open ->
-                    // By id, for the reason permission-resolved compares requestId: a
-                    // wrong password's retry is a new ask, and must not be wiped by the
-                    // old one's resolution arriving late.
-                    if (open.sudoAsk?.id == event.id) {
-                        _conversation.value = open.copy(
-                            sudoAsk = null,
-                            sudoOutcome = SudoOutcome.word(event.outcome, event.reason),
-                        )
-                    }
-                }
+                currentIf(event.sessionId ?: return)?.let { _conversation.value = it.applyLiveEvent(event) }
             }
 
-            // The same for a secret ask. Never carries a value — no event does.
             is StreamEvent.SecretAsked -> {
                 val id = event.ask.sessionId ?: return
                 _askEvents.emit(event)
-                currentIf(id)?.let { open ->
-                    _conversation.value = open.copy(secretAsk = event.ask, secretOutcome = null)
-                }
+                currentIf(id)?.let { _conversation.value = it.applyLiveEvent(event) }
             }
 
             is StreamEvent.SecretResolved -> {
                 _askEvents.emit(event)
-                val id = event.sessionId ?: return
-                currentIf(id)?.let { open ->
-                    if (open.secretAsk?.id == event.id) {
-                        _conversation.value = open.copy(
-                            secretAsk = null,
-                            secretOutcome = SecretOutcome.word(event.name, event.outcome, event.reason),
-                        )
-                    }
-                }
+                currentIf(event.sessionId ?: return)?.let { _conversation.value = it.applyLiveEvent(event) }
             }
 
             is StreamEvent.PermissionRequested -> {
                 val id = event.ask.sessionId ?: return
                 _askEvents.emit(event)
-                currentIf(id)?.let { open ->
-                    _conversation.value = open.copy(ask = event.ask, lastOutcome = null)
-                }
+                currentIf(id)?.let { _conversation.value = it.applyLiveEvent(event) }
             }
 
             is StreamEvent.PermissionResolved -> {
                 _askEvents.emit(event)
-                currentIf(event.sessionId)?.let { open ->
-                    // Compare requestId before clearing. mobile.js does not, so any
-                    // resolution for the open session wipes whatever card is up —
-                    // wrong the moment a second ask has replaced the first.
-                    if (open.ask == null || open.ask.requestId == event.requestId) {
-                        _conversation.value =
-                            open.copy(ask = null, lastOutcome = event.outcome ?: "answered")
-                    }
-                }
+                currentIf(event.sessionId)?.let { _conversation.value = it.applyLiveEvent(event) }
             }
 
             is StreamEvent.SessionDeleted -> {
@@ -1543,26 +1500,7 @@ class BridgeRepository(
                 when (val result = api.session(sessionId, turns = TURNS)) {
                     is ApiResult.Ok -> {
                         val detail = result.value
-                        _conversation.value = Conversation(
-                            sessionId = sessionId,
-                            summary = detail.summary,
-                            offset = detail.offset,
-                            truncated = detail.truncated,
-                            runner = detail.runner,
-                            turns = detail.turns,
-                            // Set before the events go in, so a result whose call is
-                            // above the window is held rather than dropped.
-                            windowStart = detail.window?.start ?: 0,
-                            // The ask that predates the connection.
-                            // `pendingPermission` has no sessionId of its own, so
-                            // stamp one in — without it every answer would POST to a
-                            // null session.
-                            ask = detail.runner?.pendingPermission?.copy(sessionId = sessionId),
-                            // And the sudo that predates it, likewise unstamped.
-                            sudoAsk = detail.runner?.sudoAsk?.copy(sessionId = sessionId),
-                            secretAsk = detail.runner?.secretAsk?.copy(sessionId = sessionId),
-                            suggestions = detail.suggestions,
-                        ).applyEvents(detail.events, detail.offset)
+                        _conversation.value = conversationOf(sessionId, detail)
                         subscribe()
                         // Fire-and-forget: the transcript must never wait on GitHub
                         // state, so the chip bar appears a beat later — which is what

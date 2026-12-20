@@ -118,6 +118,22 @@
         </activity>
 
         <!--
+          The "TGXCode" chat's bubble: the requested-notification feed, and a session's
+          transcript opened from it. Android requires all three of allowEmbedded,
+          resizeableActivity and documentLaunchMode="always" of a bubble's activity.
+          Not exported: only the notification's own PendingIntent opens it.
+        -->
+        <activity
+            android:name=".ui.bubble.BubbleActivity"
+            android:exported="false"
+            android:allowEmbedded="true"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:label="@string/app_name"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.TGXCode" />
+
+        <!--
           specialUse, not dataSync. dataSync is capped at 6 hours per 24 on Android
           15+, after which the system stops the service and will not let it restart
           until the app is foregrounded — which is exactly when the feature stops

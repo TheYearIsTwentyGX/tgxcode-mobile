@@ -6,7 +6,11 @@ import android.content.Intent
 import com.twentygx.tgxcode.TgxApp
 import com.twentygx.tgxcode.core.ApiResult
 import com.twentygx.tgxcode.core.Tgx
+import com.twentygx.tgxcode.core.getOrNull
+import com.twentygx.tgxcode.core.message
 import com.twentygx.tgxcode.data.model.PermissionRequestBody
+import com.twentygx.tgxcode.data.repo.sendBody
+import androidx.core.app.RemoteInput
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -33,6 +37,8 @@ class AskActionReceiver : BroadcastReceiver() {
             }
 
             ACTION_ANSWER -> answer(context, intent)
+
+            ACTION_REPLY -> reply(context, intent)
         }
     }
 
@@ -81,7 +87,65 @@ class AskActionReceiver : BroadcastReceiver() {
         }
     }
 
+    /**
+     * A reply typed into the shared conversation, sent to the session its label named.
+     *
+     * Through the same body every send uses ([sendBody]), and in the session's own mode:
+     * a send must carry one, and an absent one is read as `auto`. The mode is taken
+     * from what the app already knows, else read from the bridge, and if neither says,
+     * the reply is not sent rather than sent in a guessed mode.
+     */
+    private fun reply(context: Context, intent: Intent) {
+        val sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: return
+        val agent = intent.getStringExtra(EXTRA_AGENT_NAME) ?: "the agent"
+        val text = RemoteInput.getResultsFromIntent(intent)
+            ?.getCharSequence(RequestedConversation.KEY_REPLY)?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) {
+            RequestedConversation.postReply(context, sessionId, agent, text, failure = null)
+            return
+        }
+
+        val app = context.applicationContext as TgxApp
+        val c = app.container
+        val pending = goAsync()
+        c.appScope.launch {
+            try {
+                // "" for sent, so a timeout's null is told apart from success.
+                val outcome = withTimeoutOrNull(9_000) {
+                    val mode = replyModeFor(c, sessionId) ?: return@withTimeoutOrNull "couldn't read its mode"
+                    when (val result = c.api.send(sessionId, sendBody(text, mode), client = c.notificationClient)) {
+                        is ApiResult.Ok -> ""
+                        is ApiResult.Http -> if (result.status == 404) "that session is gone" else result.message()
+                        else -> result.message()
+                    }
+                }
+                val failure = when (outcome) {
+                    null -> "timed out"
+                    "" -> null
+                    else -> outcome
+                }
+                if (failure != null) Tgx.w("notification reply not sent: $failure")
+                RequestedConversation.postReply(context, sessionId, agent, text, failure)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    private suspend fun replyModeFor(c: com.twentygx.tgxcode.di.AppContainer, sessionId: String): String? {
+        val repo = c.repository
+        RequestedChat.replyMode(
+            repo.conversation.value?.takeIf { it.sessionId == sessionId }?.runner?.permissionMode,
+            repo.board.value?.sessions?.firstOrNull { it.sessionId == sessionId }?.permissionMode,
+            repo.sessions.value.firstOrNull { it.sessionId == sessionId }?.permissionMode,
+        )?.let { return it }
+        val detail = c.api.session(sessionId, tail = 1).getOrNull() ?: return null
+        return RequestedChat.replyMode(detail.runner?.permissionMode, detail.summary.permissionMode)
+    }
+
     companion object {
+        const val ACTION_REPLY = "com.twentygx.tgxcode.REPLY"
+        const val EXTRA_AGENT_NAME = "agentName"
         const val ACTION_ANSWER = "com.twentygx.tgxcode.ANSWER"
         const val ACTION_STOP_SERVICE = "com.twentygx.tgxcode.STOP_SERVICE"
         const val EXTRA_SESSION_ID = "sessionId"

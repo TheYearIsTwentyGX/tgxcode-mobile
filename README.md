@@ -221,6 +221,59 @@ in one session share a notification id, so a reused intent would answer the
 *previous* `requestId`. Each action uses `requestCode = (requestId + decision).hashCode()`
 with `FLAG_UPDATE_CURRENT`.
 
+## Requested notifications are one conversation
+
+A notification you asked an agent for (a `type: "requested"` row) goes into a single
+Android conversation, the **TGXCode** chat, on the **Requested notifications** channel.
+Each message's sender is its agent: a `Person` keyed `session:<id>`, named by the
+session's title, with an initial on its project's colour. Because it is a real
+conversation (`MessagingStyle`, a long-lived shortcut `requested`, `setShortcutId`), the
+system lets you mark it **Priority**, so it breaks through Do Not Disturb and sits at the
+top of the shade, and lets it **bubble**.
+
+**One chat, not one per agent.** Android keeps Priority and the bubble setting per
+conversation. With one per session you would mark every new agent again. With one chat
+you mark it once. When you customise it, Android makes a child channel under
+`requested`, so that channel's own switches still apply.
+
+**Asks are not in it.** They stay on **Asks**, laid out and answered as above. Android
+keys a conversation's settings by its parent channel too, so asks in the chat would mean
+a second "TGXCode" under Conversations, marked separately. Nothing is posted for an
+ordinary turn ending. "Tell me when this turn ends" already arrives as a requested
+notification.
+
+**History is read back from the notification on screen**
+(`MessagingStyle.extractMessagingStyleFromNotification`), capped at 8 messages. There is
+no store to keep in step. Dismissing the notification starts the chat afresh.
+
+**Reply** goes to the agent of the newest message, and the action says which ("Reply to
+…"). It sends through the same body as the composer, in the session's own mode, because
+an absent `permissionMode` is read as `auto`. If the app cannot find the mode, even after
+asking the bridge, the reply is not sent. Either way the notification is posted again
+with what you typed, which also takes down the reply spinner. A failed reply keeps your
+text, marked "Not sent (why)".
+
+**The bubble** (`BubbleActivity`) shows the feed of requested notifications, newest last.
+Tapping one opens that session's recent transcript, using the same `ConversationScreen`,
+ask cards and `AskAnswers` as the app, with the arrow going back to the feed. It keeps
+its own copy of the conversation rather than taking the stream's one followed session,
+which would blank whatever is open in the app. It reads `/since` when it comes to the
+front, when the session's board card or runner status moves, and every 3 s while the
+session is working. It is never auto-expanded. Android honours that only while the app
+is in front, which is exactly when a bubble over the screen is unwanted.
+
+**On the phone:**
+
+1. When a requested notification arrives, long-press it, or swipe it slightly and tap
+   the cog, and choose **Priority**.
+2. Tap the bubble icon at the bottom right of the expanded notification. If there is
+   none, go to **Settings → Apps → TGXCode → Notifications → Bubbles** and allow
+   **Selected conversations** (or all). Then choose **TGXCode → Bubble this
+   conversation** from the same long-press menu.
+3. Do Not Disturb lets Priority conversations through by default. If yours does not,
+   check **Settings → Notifications → Do Not Disturb → Apps / People → Conversations →
+   Priority conversations**.
+
 ## Phone installs
 
 Agents on the desktop build APKs, and installing them over wireless debugging keeps

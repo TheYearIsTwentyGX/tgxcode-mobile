@@ -250,11 +250,25 @@ object AskNotifications {
      * the agent's and `summary` its message. On its own channel, and posted whatever is on
      * screen, the session included: you asked for it.
      *
-     * Tagged and numbered by the row id, so the live event and a catch-up that both see the
-     * same row replace one notification rather than stacking two.
+     * Every one with a session joins the shared "TGXCode" conversation
+     * ([RequestedConversation]). The plain notification below is only for a row without
+     * one. It is tagged and numbered by the row id, so the live event and a catch-up that
+     * both see the same row replace one notification rather than stacking two.
      */
     @SuppressLint("MissingPermission")
-    fun showRequested(context: Context, row: NotificationRow) {
+    fun showRequested(
+        context: Context,
+        row: NotificationRow,
+        sessionTitle: String? = null,
+        cwd: String? = null,
+        projectColors: Map<String, String> = emptyMap(),
+    ) {
+        // A row about a session goes into the shared conversation. The contract says
+        // every one is; this is only for one that is not.
+        row.sessionId?.let { sessionId ->
+            RequestedConversation.postAgentMessage(context, row, sessionId, sessionTitle, cwd, projectColors)
+            return
+        }
         val manager = context.getSystemService<NotificationManager>() ?: return
         val text = row.summary?.takeIf { it.isNotBlank() }
         val builder = NotificationCompat.Builder(context, Channels.REQUESTED)
@@ -323,7 +337,7 @@ object AskNotifications {
         else -> com.twentygx.tgxcode.ui.conversation.toolBody(ask.input).take(180)
     }
 
-    private fun openIntent(context: Context, sessionId: String): PendingIntent =
+    fun openIntent(context: Context, sessionId: String): PendingIntent =
         PendingIntent.getActivity(
             context,
             sessionId.hashCode(),

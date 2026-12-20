@@ -4,8 +4,12 @@ import com.twentygx.tgxcode.data.model.Ask
 import com.twentygx.tgxcode.data.model.GhReach
 import com.twentygx.tgxcode.data.model.PrDetail
 import com.twentygx.tgxcode.data.model.RunnerStatus
+import com.twentygx.tgxcode.data.model.SessionDetail
 import com.twentygx.tgxcode.data.model.SessionSummary
 import com.twentygx.tgxcode.data.model.SecretAsk
+import com.twentygx.tgxcode.data.model.SecretOutcome
+import com.twentygx.tgxcode.data.model.StreamEvent
+import com.twentygx.tgxcode.data.model.SudoOutcome
 import com.twentygx.tgxcode.data.model.SudoAsk
 import com.twentygx.tgxcode.data.model.SuggestionDecision
 import com.twentygx.tgxcode.data.model.TaskList
@@ -250,3 +254,71 @@ fun Conversation.withSecretFrom(status: RunnerStatus?): Conversation {
         else -> copy(secretAsk = next, secretOutcome = null)
     }
 }
+
+/**
+ * One stream event that is about a single session, folded into that session's
+ * conversation: the runner status, and the permission, sudo and secret asks raised and
+ * resolved. Returns `this` for an event about another session or of another kind.
+ *
+ * Every surface that shows a conversation goes through this, the open one in
+ * [BridgeRepository] and a bubble alike, so an ask card comes and goes by one set of
+ * rules wherever it is drawn.
+ */
+fun Conversation.applyLiveEvent(event: StreamEvent): Conversation = when (event) {
+    is StreamEvent.RunnerStatusChanged ->
+        if (event.status.sessionId != sessionId) this
+        else copy(
+            runner = event.status,
+            // An ask can also *arrive* on runner-status, and this is the path that
+            // catches one raised before we attached.
+            ask = ask ?: event.status.pendingPermission?.copy(sessionId = sessionId),
+        ).withSudoFrom(event.status).withSecretFrom(event.status)
+
+    is StreamEvent.SudoAsked ->
+        if (event.ask.sessionId != sessionId) this else copy(sudoAsk = event.ask, sudoOutcome = null)
+
+    // By id, for the reason permission-resolved compares requestId: a wrong password's
+    // retry is a new ask, and must not be wiped by the old one's resolution arriving late.
+    is StreamEvent.SudoResolved ->
+        if (event.sessionId != sessionId || sudoAsk?.id != event.id) this
+        else copy(sudoAsk = null, sudoOutcome = SudoOutcome.word(event.outcome, event.reason))
+
+    is StreamEvent.SecretAsked ->
+        if (event.ask.sessionId != sessionId) this else copy(secretAsk = event.ask, secretOutcome = null)
+
+    is StreamEvent.SecretResolved ->
+        if (event.sessionId != sessionId || secretAsk?.id != event.id) this
+        else copy(secretAsk = null, secretOutcome = SecretOutcome.word(event.name, event.outcome, event.reason))
+
+    is StreamEvent.PermissionRequested ->
+        if (event.ask.sessionId != sessionId) this else copy(ask = event.ask, lastOutcome = null)
+
+    // Compare requestId before clearing. mobile.js does not, so any resolution for the
+    // open session wipes whatever card is up — wrong the moment a second ask has
+    // replaced the first.
+    is StreamEvent.PermissionResolved ->
+        if (event.sessionId != sessionId || (ask != null && ask.requestId != event.requestId)) this
+        else copy(ask = null, lastOutcome = event.outcome ?: "answered")
+
+    else -> this
+}
+
+/** A conversation as `GET /api/sessions/:id` describes it, the asks it is already blocked on included. */
+fun conversationOf(sessionId: String, detail: SessionDetail): Conversation = Conversation(
+    sessionId = sessionId,
+    summary = detail.summary,
+    offset = detail.offset,
+    truncated = detail.truncated,
+    runner = detail.runner,
+    turns = detail.turns,
+    // Set before the events go in, so a result whose call is above the window is held
+    // rather than dropped.
+    windowStart = detail.window?.start ?: 0,
+    // The ask that predates the connection. `pendingPermission` has no sessionId of its
+    // own, so stamp one in — without it every answer would POST to a null session.
+    ask = detail.runner?.pendingPermission?.copy(sessionId = sessionId),
+    // And the sudo and secret asks that predate it, likewise unstamped.
+    sudoAsk = detail.runner?.sudoAsk?.copy(sessionId = sessionId),
+    secretAsk = detail.runner?.secretAsk?.copy(sessionId = sessionId),
+    suggestions = detail.suggestions,
+).applyEvents(detail.events, detail.offset)
