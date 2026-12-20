@@ -128,7 +128,7 @@ class BridgeService : Service() {
             launch { watchStalls(app) }
             launch {
                 val c = app.container
-                RequestedNotifier(this@BridgeService, c.repository, c.api, c.settings).run()
+                RequestedNotifier(this@BridgeService, c.repository, c.api, c.settings) { c.status.projectColors.value }.run()
             }
         }
     }

@@ -108,16 +108,11 @@ class AppViewModel(
 
     private var nextStagedId = 0L
 
-    private val _answering = MutableStateFlow<Set<String>>(emptySet())
-    val answering: StateFlow<Set<String>> = _answering.asStateFlow()
-
-    /** Sudo ask ids with an answer in flight — apart from [answering], so a permission card beside it stays live. */
-    private val _sudoAnswering = MutableStateFlow<Set<String>>(emptySet())
-    val sudoAnswering: StateFlow<Set<String>> = _sudoAnswering.asStateFlow()
-
-    /** Secret ask ids with an answer in flight. */
-    private val _secretAnswering = MutableStateFlow<Set<String>>(emptySet())
-    val secretAnswering: StateFlow<Set<String>> = _secretAnswering.asStateFlow()
+    /** Answering asks, shared with the bubble so both go one way. */
+    val asks = com.twentygx.tgxcode.ui.conversation.AskAnswers(repo, viewModelScope)
+    val answering: StateFlow<Set<String>> get() = asks.answering
+    val sudoAnswering: StateFlow<Set<String>> get() = asks.sudoAnswering
+    val secretAnswering: StateFlow<Set<String>> get() = asks.secretAnswering
 
     /** Task ids with a decision in flight, so their buttons can go quiet. */
     private val _acting = MutableStateFlow<Set<String>>(emptySet())
@@ -729,49 +724,17 @@ class AppViewModel(
         repo.reorderQueue(sessionId, ids)
     }
 
-    fun answer(sessionId: String, body: PermissionRequestBody) = viewModelScope.launch {
-        _answering.value = _answering.value + body.requestId
-        repo.answer(sessionId, body)
-        _answering.value = _answering.value - body.requestId
-    }
+    fun answer(sessionId: String, body: PermissionRequestBody) = asks.answer(sessionId, body)
 
-    fun answerFromBoard(ask: Ask, decision: String) = viewModelScope.launch {
-        _answering.value = _answering.value + ask.requestId
-        repo.answerTool(ask, decision)
-        _answering.value = _answering.value - ask.requestId
-    }
+    fun answerFromBoard(ask: Ask, decision: String) = asks.answerFromBoard(ask, decision)
 
-    /**
-     * Send a sudo password. [password] has already left the card's field; it is held
-     * here only until the request returns, and never logged — see `SudoLoggingTest`.
-     */
-    fun answerSudo(ask: SudoAsk, password: String) = viewModelScope.launch {
-        _sudoAnswering.value = _sudoAnswering.value + ask.id
-        repo.answerSudo(ask, password)
-        _sudoAnswering.value = _sudoAnswering.value - ask.id
-    }
+    fun answerSudo(ask: SudoAsk, password: String) = asks.answerSudo(ask, password)
 
-    fun denySudo(ask: SudoAsk) = viewModelScope.launch {
-        _sudoAnswering.value = _sudoAnswering.value + ask.id
-        repo.denySudo(ask)
-        _sudoAnswering.value = _sudoAnswering.value - ask.id
-    }
+    fun denySudo(ask: SudoAsk) = asks.denySudo(ask)
 
-    /**
-     * Send a secret's value. [value] has already left the card's field; it is held here
-     * only until the request returns, and never logged — see `SecretLoggingTest`.
-     */
-    fun answerSecret(ask: SecretAsk, value: String) = viewModelScope.launch {
-        _secretAnswering.value = _secretAnswering.value + ask.id
-        repo.answerSecret(ask, value)
-        _secretAnswering.value = _secretAnswering.value - ask.id
-    }
+    fun answerSecret(ask: SecretAsk, value: String) = asks.answerSecret(ask, value)
 
-    fun denySecret(ask: SecretAsk) = viewModelScope.launch {
-        _secretAnswering.value = _secretAnswering.value + ask.id
-        repo.denySecret(ask)
-        _secretAnswering.value = _secretAnswering.value - ask.id
-    }
+    fun denySecret(ask: SecretAsk) = asks.denySecret(ask)
 
     // ----------------------------------------------------------- orchestrators
 

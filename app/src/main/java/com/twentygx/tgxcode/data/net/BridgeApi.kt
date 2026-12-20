@@ -433,8 +433,13 @@ class BridgeApi(
     suspend fun createSession(body: CreateSessionRequest): ApiResult<CreateSessionResponse> =
         post("api/sessions", body, serializer())
 
-    suspend fun send(sessionId: String, body: SendRequest): ApiResult<SendResponse> =
-        post("api/sessions/${sessionId.encoded()}/send", body, serializer())
+    /** @param client the short-timeout one for a reply sent from a notification. */
+    suspend fun send(
+        sessionId: String,
+        body: SendRequest,
+        client: OkHttpClient = clients.api,
+    ): ApiResult<SendResponse> =
+        post("api/sessions/${sessionId.encoded()}/send", body, serializer(), client)
 
     /**
      * Raw bytes, one file per request — not JSON, so the bridge's cap is about the
