@@ -28,6 +28,7 @@ import com.twentygx.tgxcode.data.model.PrsPayload
 import com.twentygx.tgxcode.data.model.QueueWriteResponse
 import com.twentygx.tgxcode.data.model.SessionPrsResponse
 import com.twentygx.tgxcode.data.model.PermissionRequestBody
+import com.twentygx.tgxcode.data.model.toolBody
 import com.twentygx.tgxcode.data.model.SendRequest
 import com.twentygx.tgxcode.data.model.RestartOutcome
 import com.twentygx.tgxcode.data.model.RunnerStatus
@@ -2004,10 +2005,9 @@ class BridgeRepository(
     /** Convenience for the board's inline tool buttons. */
     suspend fun answerTool(ask: Ask, decision: String): Boolean {
         val sessionId = ask.sessionId ?: return false
-        return answer(
-            sessionId,
-            PermissionRequestBody(requestId = ask.requestId, decision = decision),
-        )
+        // Null: the ask does not offer that answer, and the bridge would refuse it.
+        val body = ask.toolBody(decision) ?: return false
+        return answer(sessionId, body)
     }
 
     /**

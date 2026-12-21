@@ -395,6 +395,12 @@ data class StopResponse(
 data class PermissionRequestBody(
     val requestId: String,
     val decision: String,
+    /**
+     * The `id` of one of the ask's `decisions`. The bridge lets it win over [decision],
+     * and [decision] is still sent beside it so an older bridge that does not know
+     * `choice` answers the same thing.
+     */
+    val choice: String? = null,
     val answers: Map<String, JsonElement>? = null,
     val feedback: String? = null,
     val mode: String? = null,

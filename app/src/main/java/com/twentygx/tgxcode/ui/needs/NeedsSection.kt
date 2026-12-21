@@ -35,6 +35,7 @@ import com.twentygx.tgxcode.data.model.BoardCard
 import com.twentygx.tgxcode.data.model.BoardReason
 import com.twentygx.tgxcode.data.model.BoardWorkers
 import com.twentygx.tgxcode.data.model.Decision
+import com.twentygx.tgxcode.data.model.offersAllowForSession
 import com.twentygx.tgxcode.data.model.Overview
 import com.twentygx.tgxcode.ui.common.AskButton
 import com.twentygx.tgxcode.ui.common.AskButtonKind
@@ -328,8 +329,10 @@ private fun WorkerBoardRow(
                     Box(Modifier.weight(1f)) {
                         AskButton("Allow", { onAnswer(stamped, Decision.ALLOW) }, kind = AskButtonKind.Affirmative, enabled = !busy)
                     }
-                    Box(Modifier.weight(1f)) {
-                        AskButton("Always", { onAnswer(stamped, Decision.ALLOW_ALWAYS) }, enabled = !busy)
+                    if (stamped.offersAllowForSession) {
+                        Box(Modifier.weight(1f)) {
+                            AskButton("Always", { onAnswer(stamped, Decision.ALLOW_ALWAYS) }, enabled = !busy)
+                        }
                     }
                     Box(Modifier.weight(1f)) {
                         AskButton("Deny", { onAnswer(stamped, Decision.DENY) }, kind = AskButtonKind.Destructive, enabled = !busy)
@@ -473,8 +476,10 @@ fun BoardCardItem(
             val stamped = ask.copy(sessionId = ask.sessionId ?: card.sessionId)
             AskButton("Allow", { onAnswer(stamped, Decision.ALLOW) },
                 kind = AskButtonKind.Affirmative, enabled = !busy)
-            AskButton("Allow ${ask.toolLabel} all session",
-                { onAnswer(stamped, Decision.ALLOW_ALWAYS) }, enabled = !busy)
+            if (stamped.offersAllowForSession) {
+                AskButton("Allow ${ask.toolLabel} for this session",
+                    { onAnswer(stamped, Decision.ALLOW_ALWAYS) }, enabled = !busy)
+            }
             AskButton("Deny", { onAnswer(stamped, Decision.DENY) },
                 kind = AskButtonKind.Destructive, enabled = !busy)
             AskButton("Open the session", onOpen)

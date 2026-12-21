@@ -50,6 +50,12 @@ data class Ask(
     val sudo: SudoAsk? = null,
     /** The same for a board card's secret ask, answered to `/api/secrets/asks`. */
     val secret: SecretAsk? = null,
+    /**
+     * The runtime's own answers to a tool ask — a Codex approval's `availableDecisions`.
+     * **Absent on every Claude ask.** When it is there, a card answers with
+     * `choice: <id>` ([toolBody]); see `docs/api.md` §`POST /api/sessions/:id/permission`.
+     */
+    val decisions: List<AskDecision> = emptyList(),
 ) {
     val askKind: AskKind
         get() = when (kind) {
@@ -79,6 +85,19 @@ data class Ask(
         )
     }.getOrDefault(emptyList())
 }
+
+/** One entry of an ask's `decisions`: [id] is what goes back as `choice`. */
+@Serializable
+data class AskDecision(
+    val id: String,
+    val label: String = "",
+    /** `"allow"` or `"deny"`. */
+    val behavior: String = "allow",
+    /** `"once"`, `"session"`, or `"always"` — a rule the runtime keeps beyond the session. */
+    val scope: String = "once",
+    /** A refusal that also stops the turn (Codex's `cancel`). */
+    val endsTurn: Boolean = false,
+)
 
 @Serializable
 data class QuestionSpec(
