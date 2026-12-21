@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -299,6 +300,20 @@ fun ConversationScreen(
         }
     }
 
+    /**
+     * The newest event when the pin came off, so the jump button can count what
+     * landed below since. An id rather than a count: loading earlier turns grows the
+     * list at the top, and a count would call all of that "new".
+     */
+    var lastSeenId by rememberSaveable(conversation.sessionId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(pinned) {
+        lastSeenId = if (pinned) null else conversation.events.lastOrNull()?.id
+    }
+    val newEvents = lastSeenId?.let { id ->
+        conversation.indexById[id]?.let { conversation.events.lastIndex - it }
+    } ?: 0
+    val showJump by remember { derivedStateOf { !pinned && distanceFromEnd > nearEndSlopPx } }
+
     /** A jump lands once its turn is in hand — straight away if it already was. */
     LaunchedEffect(jumpTo, rowCount) {
         val id = jumpTo ?: return@LaunchedEffect
@@ -319,64 +334,74 @@ fun ConversationScreen(
         HeaderChips(conversation.prs, onOpenUrl, previewPorts, onPreview)
         ChecklistBar(conversation.checklist, conversation.sessionId)
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        ) {
-            if (conversation.hasEarlier) {
-                item(key = "load-all") {
-                    TextButton(
-                        onClick = {
-                            // Tapping this says "I want to read what came before", so
-                            // drop the pin and remember where we are. Answering a
-                            // request for history with a jump to the end is the exact
-                            // opposite of it — and when the button goes, LazyColumn
-                            // has nothing left to anchor on and lands at the very top.
-                            pinned = false
-                            resumeAt = conversation.events.firstOrNull()?.id
-                            resumeFrom = conversation.windowStart
-                            onLoadEarlier(null)
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(8.dp),
-                    ) {
-                        val earlier = conversation.earlierTurns
-                        Text(
-                            when {
-                                conversation.turns.isEmpty() ->
-                                    "${conversation.truncated?.dropped ?: 0} earlier events — load all"
-                                earlier > 0 ->
-                                    "$earlier earlier turn${if (earlier == 1) "" else "s"} — load more"
-                                else -> "Load the start of the conversation"
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (conversation.hasEarlier) {
+                    item(key = "load-all") {
+                        TextButton(
+                            onClick = {
+                                // Tapping this says "I want to read what came before", so
+                                // drop the pin and remember where we are. Answering a
+                                // request for history with a jump to the end is the exact
+                                // opposite of it — and when the button goes, LazyColumn
+                                // has nothing left to anchor on and lands at the very top.
+                                pinned = false
+                                resumeAt = conversation.events.firstOrNull()?.id
+                                resumeFrom = conversation.windowStart
+                                onLoadEarlier(null)
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                            modifier = Modifier.fillMaxWidth().padding(8.dp),
+                        ) {
+                            val earlier = conversation.earlierTurns
+                            Text(
+                                when {
+                                    conversation.turns.isEmpty() ->
+                                        "${conversation.truncated?.dropped ?: 0} earlier events — load all"
+                                    earlier > 0 ->
+                                        "$earlier earlier turn${if (earlier == 1) "" else "s"} — load more"
+                                    else -> "Load the start of the conversation"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
+                }
+
+                items(
+                    count = conversation.events.size,
+                    key = { conversation.events[it].id },
+                    contentType = { conversation.events[it]::class.simpleName },
+                ) { index ->
+                    val event = conversation.events[index]
+                    EventItem(
+                        event = event,
+                        expanded = event.id in expandedTools,
+                        thinkingExpanded = thinkingExpanded,
+                        onToggleTool = onToggleTool,
+                        suggestions = suggestionActions?.let {
+                            SuggestionSlot(
+                                sessionId = conversation.sessionId,
+                                decisions = conversation.suggestions,
+                                acting = acting,
+                                actions = it,
+                            )
+                        },
+                        userActions = userActions,
+                        onOpenAgent = onOpenAgent,
+                    )
                 }
             }
 
-            items(
-                count = conversation.events.size,
-                key = { conversation.events[it].id },
-                contentType = { conversation.events[it]::class.simpleName },
-            ) { index ->
-                val event = conversation.events[index]
-                EventItem(
-                    event = event,
-                    expanded = event.id in expandedTools,
-                    thinkingExpanded = thinkingExpanded,
-                    onToggleTool = onToggleTool,
-                    suggestions = suggestionActions?.let {
-                        SuggestionSlot(
-                            sessionId = conversation.sessionId,
-                            decisions = conversation.suggestions,
-                            acting = acting,
-                            actions = it,
-                        )
-                    },
-                    userActions = userActions,
-                    onOpenAgent = onOpenAgent,
-                )
-            }
+            JumpToLatest(
+                visible = showJump,
+                newEvents = newEvents,
+                working = conversation.runner?.isWorking == true,
+                onClick = { pinned = true },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
 
         // Its own slot above the permission one: both can be up at once.
