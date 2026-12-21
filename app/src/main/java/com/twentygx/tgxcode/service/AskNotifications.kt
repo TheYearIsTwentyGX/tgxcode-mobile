@@ -67,6 +67,7 @@ object AskNotifications {
             .setContentTitle(title)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body(ask)))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setGroup(NotifyRules.groupKey(sessionId))
             .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setSilent(quiet)
             // Not auto-cancel: if you tap in, read it, and back out without
@@ -111,6 +112,7 @@ object AskNotifications {
                 .setSmallIcon(R.drawable.ic_stat_ask)
                 .setContentTitle(sessionTitle?.takeIf { it.isNotBlank() } ?: "A session")
                 .setContentText("Sending your answer…")
+                .setGroup(NotifyRules.groupKey(sessionId))
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setOngoing(true)
                 .build(),
@@ -126,6 +128,7 @@ object AskNotifications {
                 .setSmallIcon(R.drawable.ic_stat_ask)
                 .setContentTitle("Couldn't answer")
                 .setContentText(text)
+                .setGroup(NotifyRules.groupKey(sessionId))
                 .setContentIntent(openIntent(context, sessionId))
                 .setAutoCancel(true)
                 .build(),
@@ -166,6 +169,7 @@ object AskNotifications {
             .setContentTitle(title)
             .setStyle(NotificationCompat.BigTextStyle().bigText(sudoBody(ask)))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setGroup(NotifyRules.groupKey(sessionId))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
@@ -220,6 +224,7 @@ object AskNotifications {
             .setContentTitle("$session — wants a secret")
             .setStyle(NotificationCompat.BigTextStyle().bigText(secretBody(ask)))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setGroup(NotifyRules.groupKey(sessionId))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
@@ -245,6 +250,69 @@ object AskNotifications {
     /** The name, and the agent's reason. An ask has no field a value could ride in. */
     fun secretBody(ask: SecretAsk): String =
         (ask.name + ask.why.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty()).take(240)
+
+    private const val SUMMARY_TAG = "summary"
+
+    /**
+     * The group header for one session's ask notifications — a permission ask, a sudo ask
+     * and a secret ask can all be up at once, each its own card. With [count] of them it
+     * names the session, so the shade shows one stack for it rather than separate cards.
+     * Below [NotifyRules.SUMMARY_FROM] there is nothing to group and the summary is taken
+     * down, so a lone card is not a header over one child.
+     *
+     * Silent itself ([NotificationCompat.GROUP_ALERT_CHILDREN]): the cards alert, once each.
+     */
+    @SuppressLint("MissingPermission")
+    fun syncSummary(context: Context, sessionId: String, sessionTitle: String?, count: Int) {
+        val manager = context.getSystemService<NotificationManager>() ?: return
+        if (!NotifyRules.needsSummary(count)) {
+            manager.cancel(SUMMARY_TAG, idFor(sessionId))
+            return
+        }
+        manager.notify(
+            SUMMARY_TAG,
+            idFor(sessionId),
+            NotificationCompat.Builder(context, Channels.ASKS)
+                .setSmallIcon(R.drawable.ic_stat_ask)
+                .setContentTitle(NotifyRules.summaryTitle(sessionTitle))
+                .setContentText(NotifyRules.summaryText(count))
+                .setGroup(NotifyRules.groupKey(sessionId))
+                .setGroupSummary(true)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setAutoCancel(false)
+                .setContentIntent(openIntent(context, sessionId))
+                .build(),
+        )
+    }
+
+    private const val TURN_TAG = "turn"
+
+    /**
+     * A turn ended while the session was not on screen: it failed, or (if asked) finished.
+     * On the activity channel — nothing is blocked on you — and ungrouped from the asks. One
+     * per session, replacing the last, and taken down when the session starts working again.
+     */
+    @SuppressLint("MissingPermission")
+    fun showTurn(context: Context, sessionId: String, sessionTitle: String?, notice: TurnNotice, error: String?) {
+        val manager = context.getSystemService<NotificationManager>() ?: return
+        manager.notify(
+            TURN_TAG,
+            idFor(sessionId),
+            NotificationCompat.Builder(context, Channels.ACTIVITY)
+                .setSmallIcon(R.drawable.ic_stat_ask)
+                .setContentTitle(NotifyRules.summaryTitle(sessionTitle))
+                .setContentText(NotifyRules.turnText(notice, error))
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setContentIntent(openIntent(context, sessionId))
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    fun cancelTurn(context: Context, sessionId: String) {
+        context.getSystemService<NotificationManager>()?.cancel(TURN_TAG, idFor(sessionId))
+    }
 
     private const val STALLED_ID_BASE = 3000
     private const val REQUESTED_TAG = "requested"

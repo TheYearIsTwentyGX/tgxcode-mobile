@@ -677,6 +677,13 @@ fun TgxCodeRoot(
                     composable<Conversation> { backStackEntry ->
                         val route = backStackEntry.toRoute<Conversation>()
                         LaunchedEffect(route.sessionId) { vm.open(route.sessionId) }
+                        // On screen from here until the screen goes — by back, by a gesture
+                        // or by pushing another — which holds back this session's ask
+                        // notifications while the card is already in front of you.
+                        androidx.compose.runtime.DisposableEffect(route.sessionId) {
+                            com.twentygx.tgxcode.service.Presence.opened(route.sessionId)
+                            onDispose { com.twentygx.tgxcode.service.Presence.left(route.sessionId) }
+                        }
                         val mode = vm.modeFor(route.sessionId)
                         val sessionId = route.sessionId
                         // Every conversation asks whether it is an orchestrator: the row's
@@ -939,6 +946,7 @@ fun TgxCodeRoot(
                             onInstallAppsChanged = vm::setInstallApps,
                             onThinkingExpandedChanged = { vm.setThinkingExpanded(it) },
                             onHapticTickChanged = { vm.setHapticTick(it) },
+                            onNotifyModeChanged = vm::setNotifyMode,
                             onGrantInstallPermission = vm::grantInstallPermission,
                             onOpenSnippets = { nav.navigate(Snippets) }.takeIf { !connection.isRefused && connection != ConnState.Unconfigured },
                             onOpenInstalls = { nav.navigate(Installs) }.takeIf { !connection.isRefused && connection != ConnState.Unconfigured },

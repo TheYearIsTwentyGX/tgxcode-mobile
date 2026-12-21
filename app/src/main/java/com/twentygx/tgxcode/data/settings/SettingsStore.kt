@@ -60,6 +60,7 @@ class SettingsStore(private val context: Context) {
         val REQUESTED_SEEN_AT = longPreferencesKey("requested_seen_at")
         /** A JSON array of strings, newest first: the transcript searches to offer again. */
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
+        val NOTIFY_MODE = stringPreferencesKey("notify_mode")
     }
 
     /**
@@ -92,6 +93,13 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[Keys.RECENT_SEARCHES] = RecentSearches.encode(change(RecentSearches.decode(prefs[Keys.RECENT_SEARCHES])))
         }
+    }
+
+    /** Whether a turn finishing is notified too, beyond asks and failures. See [NotifyMode]. */
+    val notifyMode: Flow<NotifyMode> = context.dataStore.data.map { NotifyMode.from(it[Keys.NOTIFY_MODE]) }
+
+    suspend fun setNotifyMode(mode: NotifyMode) {
+        context.dataStore.edit { it[Keys.NOTIFY_MODE] = mode.stored }
     }
 
     val config: Flow<BridgeConfig?> = context.dataStore.data.map { prefs ->

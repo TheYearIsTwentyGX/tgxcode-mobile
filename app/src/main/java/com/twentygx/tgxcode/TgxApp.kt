@@ -17,5 +17,6 @@ class TgxApp : Application() {
         // activity ever created in this process.
         container.background.start()
         container.widget.start()
+        com.twentygx.tgxcode.service.Presence.start()
     }
 }
