@@ -657,7 +657,7 @@ they now appear here, and where to find each one:
 | Attachments | the + beside the message box, and on the New tab; images and 📎 files in the transcript | Photo (the system photo picker) or File (the document picker), up to five a message; needs a bridge with [TGXCode#206](https://github.com/TheYearIsTwentyGX/TGXCode/pull/206), which lets a remote caller upload at a 10MB cap. Photos larger than 2048px or not PNG/JPEG/WebP are re-encoded as JPEG first, so a HEIC arrives as something the model can see. Drafts cannot hold files, so the New tab's Save refuses while any are attached |
 | Images | the conversation's ⋮ menu | `GET /api/sessions/:id/images`: every image once each, newest first, ×N on a repeat. Tap for a zoomable viewer that steps through each occurrence (‹ 1 of N ›); Jump to message scrolls to it, loading from the turn it sits in when it is above the window. Read only while open, and again 1.5s after the transcript grows or the runner changes state. The bytes come through `BridgeApi` with the token and Access headers and are kept on disk by key (they are named by their own sha256), so there is no image library |
 | Friendly MCP tool names | tool rows, ask cards, notifications, Needs-you, the orchestrator page | `core/ToolName.kt` is `web/tool-name.js` ported rule for rule (`mcp__tgxcode__set_summary` → *TGXCode: Set Summary*), pinned by `ToolNameTest` with the desktop's cases. Display only: matching reads the raw name, and the bridge's own `displayName` and `activity` are drawn as sent |
-| Sudo approval | a card above the ask slot in the conversation; Needs-you cards and orchestrator worker rows; a notification | an agent's `sudo -A`, answered with your password — see *Approving sudo* below. Needs a bridge with [TGXCode#246](https://github.com/TheYearIsTwentyGX/TGXCode/pull/246) |
+| Sudo approval | a card above the ask slot in the conversation; Needs-you cards and orchestrator worker rows; the bubble; a notification (Open only); Settings › Sudo to link the phone | an agent's `sudo -A`, approved with a one-second hold using the password saved on the computer, which never comes to the phone — see *Approving sudo* below. Needs a bridge with [TGXCode#322](https://github.com/TheYearIsTwentyGX/TGXCode/pull/322) |
 | Secret asks | a card in the conversation; Needs-you cards and worker rows; a notification | an agent's `request_secret`, read-only with Deny until `secrets.allowRemote` is on at the desk — see *Secret asks* below. Needs a bridge with [TGXCode#255](https://github.com/TheYearIsTwentyGX/TGXCode/pull/255) |
 | Orchestrators | an orchestrator's conversation opens on **Overview** (beside a Conversation tab); "Start as an orchestrator" and "Send to orchestrator…" on the New tab and on each draft; ⋮ → Make it an orchestrator / Orchestrator settings | see *Orchestrators* below |
 | Orchestrator models | ⋮ → Orchestrator settings; the composer's pickers on an orchestrator; worker rows | the orchestrator's own model and effort (*Composer decides* or one fixed), the workers' (*Let the orchestrator choose* or one fixed) and, under choose, a default for when it doesn't. Each saves as it changes; a change held for a busy turn says so. With its own model set, the composer shows it and a pick there saves the setting, as the desktop does. Worker rows show model · effort, tagged *fixed* or *default* from `modelSource`. Every model and effort picker in the app is built from `GET /api/models`. Needs a bridge with [TGXCode#248](https://github.com/TheYearIsTwentyGX/TGXCode/pull/248) |
@@ -686,7 +686,7 @@ the tailnet. The network security config cannot be relied on for it, because the
 overlay allows cleartext to the LAN and a debug build is what gets installed. It is checked
 on the card and again in `BridgeApi.answerSecret`, before any socket.
 
-**Where the value goes, and where it does not**: exactly as for a sudo password, below.
+**Where the value goes, and where it does not.**
 `remember`, never `rememberSaveable`; emptied before the send and when the card leaves, so
 a failed send means typing it again; `FLAG_SECURE` and no autofill while a card is
 composed; the keyboard asked not to learn. `SecretLoggingTest` drives every outcome through
@@ -699,52 +699,82 @@ offline never sees it. A phone holding the stream counts as watching.
 
 ### Approving sudo
 
-`web/transcript/sudo.js`'s card, from `docs/api.md` §*Approving sudo*. An agent that runs
-`sudo -A …` raises a **sudo ask** (`sudo-ask`, `runner.sudoAsk`, and a board card's `ask`
-with `kind: "sudo"` when nothing else is pending). The card shows what the bridge read
-from the waiting sudo process, not what the agent said: the exact command line
-(monospace, wrapping), who it runs as, where, the whole Bash command it is part of
-(folded when long — sudo remembers the password for the rest of that command), a
-**runs a shell** warning, and "try N of 3" after a wrong password. It is its own slot
-above the permission card, because both can be up at once, and it is answered to
-`/api/sudo/:id/answer|deny`, never `/permission`.
+`web/transcript/sudo.js`'s card, from `docs/api.md` §*Approving sudo* and §*Linking a
+phone*. An agent that runs `sudo -A …` raises a **sudo ask** (`sudo-ask`,
+`runner.sudoAsk`, and a board card's `ask` with `kind: "sudo"` when nothing else is
+pending). Answers go to `/api/sudo/:id/approve|deny`, never `/permission`.
 
-| `sudo.allowRemote` | The card |
+**The phone never has the password.** The bridge refuses a typed password from any
+remote caller. Instead the phone is **linked** to the password saved on the computer,
+and approves by sending its own device key, `X-TGXCode-Sudo-Device: <deviceId>.<key>`,
+with `POST /api/sudo/:id/approve`. The bridge opens the saved password with that key
+and hands it to the waiting sudo.
+
+**Linking this phone** (needs *Let a linked phone approve* on, and a password saved
+in a desktop window):
+
+1. On the computer: **Settings › Sudo › Link a phone…**, read what it grants, then
+   **Show a code**.
+2. On the phone: **Settings › Sudo**, type the eight characters (`XXXX-XXXX`; case,
+   spaces and hyphens don't matter), check the name, and tap **Link this phone**. The
+   code works once, for five minutes; five wrong codes void it.
+
+**Forget on this phone** calls `DELETE /api/sudo/devices/:id` and deletes the key here
+whatever the computer answers; if it could not be told, it says to forget the phone in
+Settings › Sudo there too. **Forget this bridge** also deletes the key.
+
+**The card** is drawn as the desktop draws it, so it cannot pass for an ordinary ask:
+orange ground and stripe, a shield and a solid **ROOT** pill, the waiting sudo's own
+command line, each argument on its own line (under *The exact arguments*), who it runs
+as and where, a **runs a shell** warning, and the whole Bash command it is part of,
+because sudo remembers the password for the rest of it.
+
+| What holds | The card |
 |---|---|
-| on | a password field, **Approve** and **Deny** |
-| off | read-only, "Approve at the desktop", and **Deny** — refusing grants nothing, so the bridge always allows it |
+| the ask has `savedFailed` | "The saved password was not accepted and has been removed…", type it at the computer; **Deny** |
+| `sudo.allowRemote` off (and the bridge sees the phone as remote) | "Approve at the computer. Phone approval is off…"; **Deny** |
+| not linked, or linked on another bridge | how to link from the computer; **Deny** |
+| the key was just dropped | "Linked phone removed — link again from the computer"; **Deny** |
+| no password saved on the computer | save it there, then link; **Deny** |
+| otherwise | **Hold to approve** and **Deny** |
 
-The pref comes from `GET /api/prefs` and the `prefs` event; until it is read, the ask's
-own `remoteAnswer` decides. A bridge that sees the phone as local (`/api/health`
-`remote: false`) takes the password whatever the switch says, as the desktop does. A
-`403 {remote: true}` (the switch turned off under the card) is said as "Approve at the
-desktop".
+`sudoCardState` decides, from the ask, `/api/health`'s `remote`, the latest
+`sudo.allowRemote` and `SudoDevices.state`. There is no password field in any state.
 
-**Where the password goes, and where it does not.**
+**Hold to approve** fills over one second and snaps back if you let go or slide off, so
+a tap that lands as the card appears approves nothing. A touch Android marks as passing
+under another app's window (`FLAG_WINDOW_IS_OBSCURED`) does not start a hold. With
+TalkBack, double-tap and hold works the same, and the actions menu offers **Approve as
+root**.
 
-- It lives in Compose `remember` state — **not `rememberSaveable`**, whose Bundle the
-  system persists — until Approve, which reads it once into the request body and empties
-  the field first. Leaving the card empties it too. Nothing else holds it.
-- The field is `KeyboardType.Password` with auto-correct off, and the IME request gets
-  `IME_FLAG_NO_PERSONALIZED_LEARNING` added by an `InterceptPlatformTextInput` —
-  `KeyboardOptions` has no switch for it.
-- While any sudo card is on screen the window is `FLAG_SECURE` (no screenshots,
-  recordings or recents thumbnail) and the view is `IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS`,
-  so an autofill service never sees the field and has nothing to offer to save; the
-  autofill session is cancelled as the card goes.
-- It is sent through the same `BridgeApi` plumbing as every route, which logs method,
-  path and status, never a body. `SudoAnswerBody.toString()` is redacted in case one ever
-  reaches a log or a crash report. There is no OkHttp logging interceptor.
-  `SudoLoggingTest` drives a real request through `BridgeApi` and `BridgeRepository` on
-  every documented outcome and a dead connection, reads every log line through `Tgx.tap`,
-  and fails if the password is in any of them — or if it never reached the bridge.
+**Same path everywhere.** The conversation, Needs-you cards, orchestrator rows and the
+bubble all draw `SudoCard` with the `SudoActions` from `rememberAskCardActions`, and
+approve through `AskAnswers.approveSudo` → `SudoDevices.approve`. The notification is
+on the asks channel with **Open** and nothing else; approving needs the hold.
 
-**The notification** (with *Stay connected* on) is high priority on the asks channel,
-tagged apart from the session's permission notification so both can be up. It has **no
-actions**: an action cannot take a password and must never be made to carry one, and the
-desktop's has none either. A tap opens the conversation, where the card is. The lock
-screen shows only "sudo needs your password". It is cancelled on `sudo-resolved`, and on
-reconnect when the board no longer shows that session waiting on anything.
+**Where the key goes, and where it does not.**
+
+- It is sealed whole with an AES-256-GCM key in the AndroidKeyStore (`SudoKeyCipher`,
+  its own alias, not the token's) into `shared_prefs/tgxcode_sudo.xml`, which holds
+  only ciphertext. That file is out of cloud backup and device transfer
+  (`data_extraction_rules.xml`, and `allowBackup="false"`). The Keystore key does not
+  require user authentication: the hold is the deliberate act, and a blob copied off
+  the phone opens nowhere.
+- It leaves `SudoDeviceKey` one way, `headerValue()`, which only
+  `BridgeApi.approveSudo` calls. That refuses before any socket when the bridge in use
+  is not the one the key was linked on, or its origin is not encrypted (HTTPS, loopback
+  or the tailnet). `SudoDeviceKey`, `SudoClaimed` and `SudoClaimBody` have redacted
+  `toString`s; `SudoLinkState`, which the UI reads, has no field that could hold it. The
+  claim answer is decoded without letting a decoder exception quote it into logcat.
+  It is never shown.
+- **The key is dropped** on `401 {device: "unknown"|"missing"}`, and when `GET
+  /api/sudo` or `sudo-devices` lists devices without this phone's id (a list asked
+  for before the phone was linked is not believed). The card and Settings then say
+  "Linked phone removed — link again from the computer".
+- `SudoDeviceTest` drives the real `BridgeApi`, `BridgeRepository` and `SudoDevices`
+  against MockWebServer on every documented outcome and a dead connection, reads every
+  log line through `Tgx.tap`, and checks the header, the empty body, the stored blob and
+  the state. `SudoTest` covers decoding and every card state.
 
 **The card comes down** on `sudo-resolved` (compared by id, so a wrong password's retry
 is not wiped by the old ask's resolution) or on any runner status without `sudoAsk` —

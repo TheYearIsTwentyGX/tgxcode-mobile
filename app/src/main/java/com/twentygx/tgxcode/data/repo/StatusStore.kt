@@ -51,8 +51,8 @@ class StatusStore(
     val projectColors: StateFlow<Map<String, String>> = _projectColors.asStateFlow()
 
     /**
-     * `sudo.allowRemote` — whether this phone may send a sudo password. Null until prefs
-     * are read, when the ask's own `remoteAnswer` decides. Pushed on every change.
+     * `sudo.allowRemote` — whether a linked phone may approve a sudo. Null until prefs
+     * are read, when the ask's own `remoteApprove` decides. Pushed on every change.
      */
     private val _sudoAllowRemote = MutableStateFlow<Boolean?>(null)
     val sudoAllowRemote: StateFlow<Boolean?> = _sudoAllowRemote.asStateFlow()

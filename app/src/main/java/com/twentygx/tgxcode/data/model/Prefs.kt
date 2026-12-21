@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Prefs(
     val projects: ProjectPrefs? = null,
-    /** Whether this phone may answer a sudo ask: [SudoPrefs.allowRemote]. */
+    /** Whether a linked phone may approve a sudo ask: [SudoPrefs.allowRemote]. */
     val sudo: SudoPrefs? = null,
     /** Whether this phone may answer a secret ask: [SecretPrefs.allowRemote]. */
     val secrets: SecretPrefs? = null,

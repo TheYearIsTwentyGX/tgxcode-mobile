@@ -103,7 +103,7 @@ data class BoardCard(
                     AskKind.Plan -> "A plan to approve"
                     AskKind.Question -> "A question to answer"
                     // `web/boards/taskboard.js`'s line, clipped the same.
-                    AskKind.Sudo -> "Wants your password for sudo " +
+                    AskKind.Sudo -> "Wants approval for sudo " +
                         (it.sudo?.command.orEmpty().let { c -> if (c.length > 50) c.take(49) + "…" else c })
                     AskKind.Secret -> "Wants the secret ${it.secret?.name.orEmpty()}"
                     else -> "Wants to run ${it.toolLabel}"

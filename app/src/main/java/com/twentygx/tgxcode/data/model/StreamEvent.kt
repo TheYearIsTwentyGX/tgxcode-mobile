@@ -83,6 +83,12 @@ sealed interface StreamEvent {
         val reason: String? = null,
     ) : StreamEvent
 
+    /**
+     * `sudo-devices`: the devices that can approve, after one was saved, linked,
+     * forgotten, dropped or refused a key. Never a key, a code or a password.
+     */
+    data class SudoDevicesChanged(val vault: SudoVault) : StreamEvent
+
     /** An agent asked for a secret by name. Never carries a value; no event does. */
     @Serializable
     data class SecretAsked(val ask: SecretAsk) : StreamEvent

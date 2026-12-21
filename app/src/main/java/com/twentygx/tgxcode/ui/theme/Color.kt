@@ -38,3 +38,10 @@ val Yellow = Color(0xFFFDD663)      // --yellow  busy, ask, the tab badge
 val Red = Color(0xFFF28B82)         // --red     errors, deny, stop
 val Purple = Color(0xFFD0BCFF)      // --purple
 val Peach = Color(0xFFF8B995)       // --peach
+
+// The sudo card's own colours, from the desktop's web/css/base.css: an ask for root
+// must not pass for an ordinary (yellow) one.
+val Orange = Color(0xFFFFAB5C)      // --orange       stripe, shield, text
+val OrangeTint = Color(0xFF291C10)  // --orange-tint  the card's ground
+val OrangeCont = Color(0xFF4A2E12)  // --orange-cont  Hold to approve, at rest
+val OnOrange = Color(0xFF2E1600)    // --on-orange    the ROOT pill's text

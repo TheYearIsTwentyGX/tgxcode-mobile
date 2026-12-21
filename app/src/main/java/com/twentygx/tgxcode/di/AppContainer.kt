@@ -15,12 +15,17 @@ import com.twentygx.tgxcode.data.repo.OrchestratorStore
 import com.twentygx.tgxcode.data.repo.StatusStore
 import com.twentygx.tgxcode.data.repo.WorkspaceStore
 import com.twentygx.tgxcode.data.settings.SettingsStore
+import com.twentygx.tgxcode.data.settings.SudoKeyCipher
+import com.twentygx.tgxcode.data.sudo.PrefsSlot
+import com.twentygx.tgxcode.data.sudo.SudoDevices
+import com.twentygx.tgxcode.data.sudo.SudoKeyStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * Manual dependency injection. Six objects and one graph — Hilt would be more
@@ -60,6 +65,18 @@ class AppContainer(context: Context) {
 
     /** Quota and the notification log — account-wide, hung off [repository]'s fan-out. */
     val status = StatusStore(api, repository, appScope)
+
+    /**
+     * This phone's sudo device: linked from the computer, approving with its own key,
+     * which is sealed by the Keystore and never leaves this object but in one header.
+     */
+    val sudoDevices = SudoDevices(
+        api,
+        repository,
+        SudoKeyStore(PrefsSlot(appContext), SudoKeyCipher),
+        appScope,
+        origin = { config.value?.origin },
+    ).also { devices -> appScope.launch { config.collect { devices.originChanged() } } }
 
     /** Scheduled messages, snippets and schedules — whole payloads, pushed. */
     val workspace = WorkspaceStore(api, repository, appScope)

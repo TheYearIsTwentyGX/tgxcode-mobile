@@ -139,24 +139,27 @@ object AskNotifications {
     private const val SUDO_TAG = "sudo"
 
     /**
-     * A `sudo -A` waiting on your password, loud: nothing else can answer it, an
+     * A `sudo -A` waiting for approval, loud: nothing else can answer it, an
      * orchestrator included.
      *
-     * **No actions.** An action cannot take a password, and must never be made to carry
-     * one; even Deny is left to the card, as the desktop's notification leaves it. A tap
-     * opens the conversation, where the card is. The lock screen gets the public version,
-     * which does not show the command.
+     * **Open, and nothing else.** Approving root is a one-second hold on the card, never
+     * a tap, so there is no Approve here (`docs/api.md`: a phone "should not offer
+     * approval from a notification action"); Deny is left to the card too, as the
+     * desktop's notification leaves it. Open and a tap both go to the conversation, where
+     * the card is. The lock screen gets the public version, which does not show the
+     * command.
      */
     @SuppressLint("MissingPermission")
     fun showSudo(context: Context, ask: SudoAsk, sessionTitle: String?) {
         val sessionId = ask.sessionId ?: return
         val manager = context.getSystemService<NotificationManager>() ?: return
         val session = sessionTitle?.takeIf { it.isNotBlank() } ?: "A session"
-        val title = "$session — sudo needs your password"
+        val title = "$session — sudo wants root"
         val public = NotificationCompat.Builder(context, Channels.ASKS)
             .setSmallIcon(R.drawable.ic_stat_ask)
-            .setContentTitle("sudo needs your password")
+            .setContentTitle("sudo wants your approval")
             .build()
+        val open = openIntent(context, sessionId)
 
         val builder = NotificationCompat.Builder(context, Channels.ASKS)
             .setSmallIcon(R.drawable.ic_stat_ask)
@@ -167,7 +170,8 @@ object AskNotifications {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setAutoCancel(false)
-            .setContentIntent(openIntent(context, sessionId))
+            .setContentIntent(open)
+            .addAction(0, "Open", open)
             .apply {
                 ask.askedAt?.takeIf { it > 0 }?.let {
                     setWhen(it)

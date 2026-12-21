@@ -1056,7 +1056,7 @@ class BridgeRepository(
             is StreamEvent.LaterChanged, is StreamEvent.SnippetsChanged,
             is StreamEvent.SchedulesChanged, is StreamEvent.SlashCommandsChanged,
             is StreamEvent.PrefsChanged, is StreamEvent.OrchestratorChanged,
-            is StreamEvent.PhoneInstallChanged -> Unit
+            is StreamEvent.PhoneInstallChanged, is StreamEvent.SudoDevicesChanged -> Unit
         }
     }
 
@@ -1897,34 +1897,23 @@ class BridgeRepository(
     }
 
     /**
-     * Send the password for a sudo ask. The caller has already cleared its field; this
-     * holds the string only for the length of the request.
+     * Deny a sudo ask. Open to a remote caller whatever `allowRemote` says: refusing
+     * grants nothing. Approving is `SudoDevices.approve`, with this phone's device key.
      *
-     * @return true when the card should stay down (sent, or answered elsewhere).
+     * @return true when the card should stay down (denied, or answered elsewhere).
      */
-    suspend fun answerSudo(ask: SudoAsk, password: String): Boolean =
-        settleSudo(api.answerSudo(ask.id, password), "Could not send the password")
-
-    /** Deny a sudo ask. Open to a remote caller whatever `allowRemote` says. */
-    suspend fun denySudo(ask: SudoAsk): Boolean =
-        settleSudo(api.denySudo(ask.id), "Could not deny it")
-
-    private suspend fun settleSudo(result: ApiResult<JsonObject>, failure: String): Boolean = when {
-        result is ApiResult.Ok -> true
-        result is ApiResult.Http && result.status == 409 -> {
-            _messages.emit(UserMessage("Already answered somewhere else"))
-            true
-        }
-        // `403 {remote: true}`: the switch was turned off after the card was drawn.
-        result is ApiResult.Http && result.status == 403 -> {
-            _messages.emit(
-                UserMessage("Approve at the desktop — answering sudo from a phone is off", isError = true),
-            )
-            false
-        }
-        else -> {
-            _messages.emit(UserMessage("$failure: ${result.message()}", isError = true))
-            false
+    suspend fun denySudo(ask: SudoAsk): Boolean {
+        val result = api.denySudo(ask.id)
+        return when {
+            result is ApiResult.Ok -> true
+            result is ApiResult.Http && result.status == 409 -> {
+                _messages.emit(UserMessage("Already answered somewhere else"))
+                true
+            }
+            else -> {
+                _messages.emit(UserMessage("Could not deny it: ${result.message()}", isError = true))
+                false
+            }
         }
     }
 

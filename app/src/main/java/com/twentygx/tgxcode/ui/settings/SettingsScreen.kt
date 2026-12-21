@@ -70,6 +70,8 @@ fun SettingsScreen(
     now: Long = 0,
     onBackgroundFix: (com.twentygx.tgxcode.data.background.BackgroundRules.Fix) -> Unit = {},
     onAppDetails: () -> Unit = {},
+    /** Settings › Sudo: linking this phone. Null until paired: a link is to one bridge. */
+    sudo: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier
@@ -278,6 +280,8 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.TouchTarget),
             ) { Text("Phone installs…") }
         }
+
+        sudo?.invoke()
 
         Row(
             Modifier.fillMaxWidth().padding(top = 8.dp),

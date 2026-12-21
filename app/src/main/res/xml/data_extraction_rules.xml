@@ -3,6 +3,10 @@
   The bearer token can start processes on the user's machine. It is stored
   KeyStore-wrapped, so an extracted copy is useless off-device — but there is no
   reason for it to leave the device at all.
+
+  The sudo device key (tgxcode_sudo.xml, in the sharedpref domain) is excluded by the
+  same rules: it approves root on the user's machine, and is Keystore-sealed so a copy
+  would not open anywhere else anyway. allowBackup="false" covers API 30.
 -->
 <data-extraction-rules>
     <cloud-backup>

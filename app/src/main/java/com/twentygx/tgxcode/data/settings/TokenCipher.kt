@@ -24,13 +24,24 @@ import javax.crypto.spec.GCMParameterSpec
  * cases that actually happen — a cloud backup, `run-as` on a debuggable build, a
  * forensic image.
  */
-object TokenCipher {
+object TokenCipher : KeystoreCipher("tgxcode_token")
 
-    private const val KEY_ALIAS = "tgxcode_token"
-    private const val KEYSTORE = "AndroidKeyStore"
-    private const val TRANSFORM = "AES/GCM/NoPadding"
-    private const val IV_LENGTH = 12
-    private const val TAG_BITS = 128
+/**
+ * A string sealed under an AES-256-GCM key held in the AndroidKeyStore, one key per
+ * [alias] — so the sudo device key ([SudoKeyCipher]) shares no key with the token.
+ */
+open class KeystoreCipher(private val alias: String) : Sealer {
+
+    private companion object {
+        const val KEYSTORE = "AndroidKeyStore"
+        const val TRANSFORM = "AES/GCM/NoPadding"
+        const val IV_LENGTH = 12
+        const val TAG_BITS = 128
+    }
+
+    override fun seal(plain: String): String = encrypt(plain)
+
+    override fun open(sealed: String): String? = decrypt(sealed)
 
     fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORM).apply { init(Cipher.ENCRYPT_MODE, key()) }
@@ -59,12 +70,12 @@ object TokenCipher {
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (store.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        (store.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                alias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -78,4 +89,20 @@ object TokenCipher {
         )
         return generator.generateKey()
     }
+}
+
+/**
+ * Seals the sudo device key this phone was given when it was linked
+ * (`data/sudo/SudoDeviceKey`). Its own Keystore key, not the token's.
+ *
+ * Not bound to user authentication: approving is already a deliberate one-second hold
+ * on the card, and a key that needed the screen unlocked would add a second prompt to
+ * every sudo. A copy of the stored blob is useless off this phone either way.
+ */
+object SudoKeyCipher : KeystoreCipher("tgxcode_sudo_device")
+
+/** Seals and opens a string. [open] is null when it cannot be read back. */
+interface Sealer {
+    fun seal(plain: String): String
+    fun open(sealed: String): String?
 }

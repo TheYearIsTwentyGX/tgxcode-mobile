@@ -77,7 +77,11 @@ import com.twentygx.tgxcode.data.model.SubscribeRequest
 import com.twentygx.tgxcode.data.model.SuggestionActRequest
 import com.twentygx.tgxcode.data.model.SuggestionsResponse
 import com.twentygx.tgxcode.data.model.SecretAnswerBody
-import com.twentygx.tgxcode.data.model.SudoAnswerBody
+import com.twentygx.tgxcode.data.model.SudoClaimBody
+import com.twentygx.tgxcode.data.model.SudoClaimed
+import com.twentygx.tgxcode.data.model.SudoVault
+import com.twentygx.tgxcode.data.sudo.SUDO_DEVICE_HEADER
+import com.twentygx.tgxcode.data.sudo.SudoDeviceKey
 import com.twentygx.tgxcode.data.model.TaskStatus
 import com.twentygx.tgxcode.data.model.UploadedAttachment
 import com.twentygx.tgxcode.data.install.PhoneInstallRules
@@ -523,18 +527,83 @@ class BridgeApi(
         post("api/sessions/${sessionId.encoded()}/permission", body, serializer(), client)
 
     /**
-     * Hand the password to the sudo waiting on ask [id] — `POST /api/sudo/:id/answer`.
+     * Approve sudo ask [id] with the password saved on the computer, opened by this
+     * phone's device key — `POST /api/sudo/:id/approve`. No body; the key goes in
+     * [SUDO_DEVICE_HEADER] and nowhere else, never a URL or a body.
      *
-     * Through the same [post] and [executeWith] as every other route, which log the
-     * method, the path and the status and never a body, so the password reaches the
-     * socket and nothing else. `SudoLoggingTest` holds that.
+     * **Refuses here, before any socket**, when the bridge in use is not the one [key]
+     * was linked on, or its origin is not encrypted: the key would otherwise be handed to
+     * a host that never issued it, or to anyone on the network path. Otherwise through
+     * the same [executeWith] as every route, which logs the method, the path and the
+     * status and never a header. `SudoDeviceTest` holds that.
      *
-     * `403 {remote: true}` while `sudo.allowRemote` is off; `409` when it was already
-     * answered or has gone. A `200` means handed to sudo, not correct: a wrong password
-     * comes back as a fresh ask with `attempt` + 1.
+     * `401 {device: "unknown"|"missing"}`: the key opens nothing. `403 {remote: true}`:
+     * phone approval is off. `409`: already answered or gone. `429 {device: "locked"}`.
      */
-    suspend fun answerSudo(id: String, password: String): ApiResult<JsonObject> =
-        post("api/sudo/${id.encoded()}/answer", SudoAnswerBody(password), serializer())
+    suspend fun approveSudo(id: String, key: SudoDeviceKey): ApiResult<JsonObject> {
+        refuseKeyTo(key.origin)?.let { return it }
+        return execute(serializer<JsonObject>(), clients.api) { config ->
+            Request.Builder()
+                .url(config.url("api/sudo/${id.encoded()}/approve"))
+                .header(SUDO_DEVICE_HEADER, key.headerValue())
+                .post(ByteArray(0).toRequestBody(null))
+                .build()
+        }
+    }
+
+    /**
+     * Why a device key must not go to the bridge in use, or null when it may: it is not
+     * the bridge the key came from, or the way there is not encrypted.
+     */
+    private fun refuseKeyTo(origin: String): ApiResult.Http? {
+        val config = configProvider() ?: return null
+        if (config.origin != origin) {
+            Tgx.w("sudo approve not sent: this phone was linked on another bridge")
+            return ApiResult.Http(0, "This phone was linked on another bridge; link it again on this one")
+        }
+        if (!config.encryptedOrigin) {
+            Tgx.w("sudo approve not sent: the origin is not encrypted")
+            return ApiResult.Http(0, "This connection is not encrypted, so the phone's sudo key was not sent")
+        }
+        return null
+    }
+
+    /** `GET /api/sudo`: the settings, the devices that can approve, and the open asks. No keys. */
+    suspend fun sudoVault(): ApiResult<SudoVault> = get("api/sudo", serializer())
+
+    /**
+     * Redeem a link code shown on the computer — `POST /api/sudo/devices/claim` →
+     * `201 {device, key}`, the only time this phone's key crosses the network.
+     *
+     * Refused here on an origin that is not encrypted, as [approveSudo] is. Decoded here
+     * rather than through [post], because a decoder's exception quotes the input it
+     * choked on and [execute] logs exceptions, which would put the key in logcat. The
+     * code is in the body, which nothing logs.
+     *
+     * `403 {error}` for a wrong or expired code, or phone approval off; `403 {locked}`
+     * after the fifth wrong code, which voids the link on the computer.
+     */
+    suspend fun claimSudoDevice(code: String, label: String): ApiResult<SudoClaimed> {
+        if (!encryptedOrigin()) {
+            Tgx.w("sudo link not sent: the origin is not encrypted")
+            return ApiResult.Http(0, "This connection is not encrypted, so the phone was not linked")
+        }
+        return executeWith(clients.api, { config ->
+            val json = AppJson.encodeToString(SudoClaimBody.serializer(), SudoClaimBody(code, label))
+            Request.Builder()
+                .url(config.url("api/sudo/devices/claim"))
+                .post(json.toRequestBody(JSON_MEDIA))
+                .build()
+        }) { response ->
+            val text = response.body.string()
+            runCatching { AppJson.decodeFromString(SudoClaimed.serializer(), text) }.getOrNull()
+                ?: throw java.io.IOException("The bridge's link answer could not be read")
+        }
+    }
+
+    /** Forget device [id] on the bridge — `DELETE /api/sudo/devices/:id`. Open to remote callers. `404` if gone. */
+    suspend fun forgetSudoDevice(id: String): ApiResult<JsonObject> =
+        delete("api/sudo/devices/${id.encoded()}", serializer())
 
     /** Refuse it. Open to a remote caller whatever `allowRemote` says: refusing grants nothing. */
     suspend fun denySudo(id: String): ApiResult<JsonObject> =
