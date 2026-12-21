@@ -72,6 +72,14 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.TGXCode">
 
+        <!--
+          Has Play Services fetch the code scanner's module when the app is installed,
+          so the first "Scan QR code" opens at once instead of downloading it then.
+        -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode_ui" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
