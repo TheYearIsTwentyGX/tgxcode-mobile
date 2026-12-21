@@ -336,7 +336,25 @@ install once sat `downloading` on the desk with nothing to say why.
   with no progress, it is not this phone's any more and the work stops. A release is
   picked straight back up, from the partial file.
 
-**Installs screen.** Settings → **Phone installs…**, or tap an install notification.
+**Failed installs keep their APK.** A prompt dismissed by accident (or a full phone, a
+blocked install, a signature fixed by uninstalling) comes back as `failed`, and the
+downloaded file is not deleted: it stays in `noBackupFilesDir/phone-installs`, which is
+app-private and never evicted. `cacheDir` would have been the easy home, but Android may
+empty it whenever storage is short, which would quietly defeat the week below. The row
+shows **APK kept · 42.3 MB · clears in 6 days**, and **Retry install** (also an action on
+the failure notification) installs from that file with no download. Before it does, the
+size and, when the bridge gave one, the sha256 are checked again. The bridge hears
+`installing` and then the result, which `docs/api.md` allows after `failed` even once the
+desktop's own copy has expired. The file goes when it installs, when a newer build of
+the same package arrives, on **Discard APK**, when the desktop cancels the install or the
+row falls off the bridge's newest twenty, and a week after it first came down
+(`ApkVault.sweep`, run at app start and by the 15-minute `InstallCheckWorker`). A corrupt
+(`STATUS_FAILURE_INVALID`) or incompatible APK is deleted, since a second try cannot
+change it.
+
+**Installs screen.** Settings → **Phone installs…**, the phone icon in the top bar of the
+main screens (with a dot while something waits on a tap or can be retried), or tap an
+install notification.
 It lists `GET /api/phone-installs`, kept live by `phone_install` events. Each row shows
 the label, package and version, the state and how long ago it changed, a progress bar
 while downloading, a **stalled** badge, the record's message, and **Retry** for anything

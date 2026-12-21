@@ -857,6 +857,19 @@ class AppViewModel(
 
     fun refreshInstalls() = viewModelScope.launch { container.phoneInstalls.refresh() }
 
+    /** **Retry install**: from the APK still on the phone, with no download. */
+    fun retryInstallFromPhone(id: String) = viewModelScope.launch {
+        _retryingInstalls.value += id
+        try {
+            container.phoneInstalls.retryKept(id)?.let { repo.report(it, isError = true) }
+        } finally {
+            _retryingInstalls.value -= id
+        }
+    }
+
+    /** Free the kept APK for [id]. The desktop's record is not touched. */
+    fun discardKeptInstall(id: String) = viewModelScope.launch { container.phoneInstalls.discardKept(id) }
+
     fun retryInstall(id: String) = viewModelScope.launch {
         _retryingInstalls.value += id
         try {

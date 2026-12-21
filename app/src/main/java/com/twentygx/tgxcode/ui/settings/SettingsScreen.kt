@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.twentygx.tgxcode.data.repo.ConnState
 import com.twentygx.tgxcode.ui.common.EmptyState
 import com.twentygx.tgxcode.ui.theme.Metrics
 import com.twentygx.tgxcode.ui.theme.Pill
@@ -72,7 +73,18 @@ fun SettingsScreen(
     onAppDetails: () -> Unit = {},
     /** Settings › Sudo: linking this phone. Null until paired: a link is to one bridge. */
     sudo: (@Composable () -> Unit)? = null,
+    /** What the bridge connection is doing, which says whether the pairing is working. */
+    connection: ConnState = ConnState.Unconfigured,
 ) {
+    // A manual open or fold, for as long as this screen is up and no longer: not saved,
+    // so the next visit starts from the rule again.
+    var desktopChosen by remember { mutableStateOf<Boolean?>(null) }
+    var accessChosen by remember { mutableStateOf<Boolean?>(null) }
+    val desktopHealth = SectionRules.desktop(connection)
+    val accessHealth = SectionRules.access(state.accessId, state.accessSecret, connection)
+    val desktopOpen = SectionRules.expanded(desktopHealth, desktopChosen)
+    val accessOpen = SectionRules.expanded(accessHealth, accessChosen)
+
     Column(
         modifier
             .fillMaxSize()
@@ -86,135 +98,147 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.TouchTarget),
             ) { Text("Snippets…") }
         }
-        Text(
-            "Paste the pairing link from the desktop",
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        Text(
-            "On the desktop, press the phone button in the top bar. Paste the whole " +
-                "link here — the address and the token are both in it.",
-            style = MaterialTheme.typography.bodySmall,
-            color = tgx.textMuted,
-        )
-        OutlinedTextField(
-            value = state.paste,
-            onValueChange = onPasteChanged,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
-            placeholder = { Text("https://…/pair?token=…") },
-            textStyle = MaterialTheme.typography.bodyMedium,
-        )
+        CollapsibleSection(
+            title = "Paste the pairing link from the desktop",
+            summary = "Connected to ${hostOf(state.origin)}",
+            health = desktopHealth,
+            expanded = desktopOpen,
+            onToggle = { desktopChosen = !desktopOpen },
+        ) {
+            Text(
+                "On the desktop, press the phone button in the top bar. Paste the whole " +
+                    "link here — the address and the token are both in it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = tgx.textMuted,
+            )
+            OutlinedTextField(
+                value = state.paste,
+                onValueChange = onPasteChanged,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+                placeholder = { Text("https://…/pair?token=…") },
+                textStyle = MaterialTheme.typography.bodyMedium,
+            )
 
-        state.note?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = tgx.yellow)
+            state.note?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = tgx.yellow)
+            }
+
+            Text("Bridge address", style = MaterialTheme.typography.labelMedium, color = tgx.textMuted)
+            OutlinedTextField(
+                value = state.origin,
+                onValueChange = onOriginChanged,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.FieldHeight),
+                singleLine = true,
+                placeholder = { Text("https://tgxcode.com") },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            )
+
+            Text("Token", style = MaterialTheme.typography.labelMedium, color = tgx.textMuted)
+            OutlinedTextField(
+                value = state.token,
+                onValueChange = onTokenChanged,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.FieldHeight),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            )
         }
-
-        Text("Bridge address", style = MaterialTheme.typography.labelMedium, color = tgx.textMuted)
-        OutlinedTextField(
-            value = state.origin,
-            onValueChange = onOriginChanged,
-            modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.FieldHeight),
-            singleLine = true,
-            placeholder = { Text("https://tgxcode.com") },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-        )
-
-        Text("Token", style = MaterialTheme.typography.labelMedium, color = tgx.textMuted)
-        OutlinedTextField(
-            value = state.token,
-            onValueChange = onTokenChanged,
-            modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.FieldHeight),
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-        )
 
         // Its own section, below the pairing fields and apart from them, because it is
         // a different credential for a different gate: the pairing link proves who we
         // are to the bridge, and these prove it to Cloudflare in front of it. The link
         // never carries them, so pasting one must not look like it should have.
-        Text(
-            "Cloudflare Access (optional)",
-            style = MaterialTheme.typography.bodyLarge,
+        CollapsibleSection(
+            title = "Cloudflare Access (optional)",
+            summary = "Access service token set up",
+            health = accessHealth,
+            expanded = accessOpen,
+            onToggle = { accessChosen = !accessOpen },
             modifier = Modifier.padding(top = 8.dp),
-        )
-        Text(
-            "Only if this bridge sits behind Cloudflare Access. The pairing link does " +
-                "not include these — copy them from Zero Trust → Access controls → " +
-                "Service credentials → Service Tokens. Leave both empty to turn this off.",
-            style = MaterialTheme.typography.bodySmall,
-            color = tgx.textMuted,
-        )
-
-        Text("Access client ID", style = MaterialTheme.typography.labelMedium, color = tgx.textMuted)
-        OutlinedTextField(
-            value = state.accessId,
-            onValueChange = onAccessIdChanged,
-            modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.FieldHeight),
-            singleLine = true,
-            placeholder = { Text("….access") },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-        )
-
-        Text("Access client secret", style = MaterialTheme.typography.labelMedium, color = tgx.textMuted)
-        var showSecret by remember { mutableStateOf(false) }
-        OutlinedTextField(
-            value = state.accessSecret,
-            onValueChange = onAccessSecretChanged,
-            modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.FieldHeight),
-            singleLine = true,
-            visualTransformation = if (showSecret) {
-                VisualTransformation.None
-            } else {
-                PasswordVisualTransformation()
-            },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                autoCorrectEnabled = false,
-            ),
-            trailingIcon = {
-                TextButton(onClick = { showSecret = !showSecret }) {
-                    Text(if (showSecret) "Hide" else "Show")
-                }
-            },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-        )
-
-        if (state.accessHalfSet) {
+        ) {
             Text(
-                "Both the client ID and the secret are needed. With only one, neither is sent.",
+                "Only if this bridge sits behind Cloudflare Access. The pairing link does " +
+                    "not include these — copy them from Zero Trust → Access controls → " +
+                    "Service credentials → Service Tokens. Leave both empty to turn this off.",
                 style = MaterialTheme.typography.bodySmall,
-                color = tgx.yellow,
+                color = tgx.textMuted,
             )
-        }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = onTest,
-                enabled = !state.testing,
-                shape = Pill,
-                colors = ButtonDefaults.buttonColors(containerColor = tgx.s5),
-                modifier = Modifier.weight(1f).heightIn(min = Metrics.TouchTarget),
-            ) { Text(if (state.testing) "Testing…" else "Test connection") }
+            Text("Access client ID", style = MaterialTheme.typography.labelMedium, color = tgx.textMuted)
+            OutlinedTextField(
+                value = state.accessId,
+                onValueChange = onAccessIdChanged,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.FieldHeight),
+                singleLine = true,
+                placeholder = { Text("….access") },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            )
 
-            Button(
-                onClick = onSave,
-                enabled = state.canSave,
-                shape = Pill,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = tgx.blueDeep,
-                    contentColor = Color.White,
-                    disabledContainerColor = tgx.s4,
-                    disabledContentColor = tgx.textFaint,
+            Text("Access client secret", style = MaterialTheme.typography.labelMedium, color = tgx.textMuted)
+            var showSecret by remember { mutableStateOf(false) }
+            OutlinedTextField(
+                value = state.accessSecret,
+                onValueChange = onAccessSecretChanged,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Metrics.FieldHeight),
+                singleLine = true,
+                visualTransformation = if (showSecret) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    autoCorrectEnabled = false,
                 ),
-                modifier = Modifier.weight(1f).heightIn(min = Metrics.TouchTarget),
-            ) { Text("Save") }
+                trailingIcon = {
+                    TextButton(onClick = { showSecret = !showSecret }) {
+                        Text(if (showSecret) "Hide" else "Show")
+                    }
+                },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            )
+
+            if (state.accessHalfSet) {
+                Text(
+                    "Both the client ID and the secret are needed. With only one, neither is sent.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tgx.yellow,
+                )
+            }
         }
 
-        state.probe?.let { probe ->
-            Text(
-                probe.text,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (probe.ok) tgx.green else tgx.red,
-            )
+        // Test and Save act on the two sections above; with both folded there is nothing
+        // to test or save, so they fold away too.
+        if (desktopOpen || accessOpen) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onTest,
+                    enabled = !state.testing,
+                    shape = Pill,
+                    colors = ButtonDefaults.buttonColors(containerColor = tgx.s5),
+                    modifier = Modifier.weight(1f).heightIn(min = Metrics.TouchTarget),
+                ) { Text(if (state.testing) "Testing…" else "Test connection") }
+
+                Button(
+                    onClick = onSave,
+                    enabled = state.canSave,
+                    shape = Pill,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tgx.blueDeep,
+                        contentColor = Color.White,
+                        disabledContainerColor = tgx.s4,
+                        disabledContentColor = tgx.textFaint,
+                    ),
+                    modifier = Modifier.weight(1f).heightIn(min = Metrics.TouchTarget),
+                ) { Text("Save") }
+            }
+
+            state.probe?.let { probe ->
+                Text(
+                    probe.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (probe.ok) tgx.green else tgx.red,
+                )
+            }
         }
 
         // The background toggle. The copy names the stakes rather than the battery,

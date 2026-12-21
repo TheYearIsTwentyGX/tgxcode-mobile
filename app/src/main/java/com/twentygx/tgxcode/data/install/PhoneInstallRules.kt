@@ -68,6 +68,88 @@ object PhoneInstallRules {
         else -> false
     }
 
+    // ------------------------------------------------------------- kept APKs
+
+    /** Whether Phone Installs offers **Retry install**: a failed record whose APK is still on the phone. */
+    fun canRetryKept(record: PhoneInstall, kept: Boolean): Boolean =
+        kept && record.state == PhoneInstallState.FAILED
+
+    /**
+     * Whether the Phone Installs shortcut wears a dot: something is waiting on the
+     * person (a tap, the grant), or something failed and can be retried from the file
+     * already here.
+     */
+    fun needsAttention(records: List<PhoneInstall>?, keptIds: Set<String>): Boolean =
+        records.orEmpty().any {
+            it.state == PhoneInstallState.NEEDS_ACTION || canRetryKept(it, it.id in keptIds)
+        }
+
+    /** What a retry from the kept file does. */
+    sealed interface KeptRetry {
+        /**
+         * Install from the file. [report] is what to tell the bridge first, exactly as
+         * `docs/api.md` allows it — null where the contract allows nothing yet.
+         */
+        data class Reinstall(val report: PhoneInstallStatus?) : KeptRetry
+
+        /** The file is not what the bridge described any more: drop it, use the bridge's retry. */
+        data class Damaged(val why: String) : KeptRetry
+
+        /** Not something to retry from here. */
+        data class Refuse(val why: String) : KeptRetry
+    }
+
+    /**
+     * Whether the kept file may be installed again, with no download.
+     *
+     * The size and the sha256 are checked against the record **when the bridge gave
+     * them** (a record with no sha256 is not refused for it — the file was verified when
+     * it came down, and a size alone still catches a truncated file).
+     *
+     * **What the bridge is told.** `docs/api.md` §*Phone installs*: a `failed` record
+     * accepts `installing` again (the only 409s are after `installed`, after
+     * `cancelled`, and `downloading` once the APK is gone), so a retry reports
+     * `installing` and then `installed` or `failed` as any install does. That holds
+     * after the bridge's 24-hour expiry too — `failed` stays `failed` and `installing`
+     * does not need the stored APK. A `cancelled` record accepts nothing but
+     * `installed`, so it reports nothing until it lands.
+     */
+    fun planKeptRetry(
+        record: PhoneInstall,
+        fileBytes: Long,
+        fileSha256: String?,
+        packageName: String?,
+        versionName: String?,
+    ): KeptRetry {
+        if (record.state != PhoneInstallState.FAILED) {
+            return KeptRetry.Refuse("This install is ${record.state}, so there is nothing to retry from here.")
+        }
+        if (record.size > 0 && fileBytes != record.size) {
+            return KeptRetry.Damaged("The kept APK is $fileBytes bytes, expected ${record.size}.")
+        }
+        val want = record.sha256.trim().lowercase()
+        if (want.isNotEmpty() && fileSha256 != null && fileSha256.trim().lowercase() != want) {
+            return KeptRetry.Damaged("The kept APK no longer matches what the desktop sent.")
+        }
+        return KeptRetry.Reinstall(
+            reportFor(record.state)?.let {
+                PhoneInstallStatus(
+                    it,
+                    message = "Installing again from the APK kept on the phone.",
+                    packageName = packageName,
+                    versionName = versionName,
+                )
+            },
+        )
+    }
+
+    /** The state to post when retrying a record that is in [from], or null when none is allowed. */
+    fun reportFor(from: String): String? = when (from) {
+        PhoneInstallState.FAILED, PhoneInstallState.NEEDS_ACTION -> PhoneInstallState.INSTALLING
+        // `cancelled` accepts only `installed` or `cancelled`.
+        else -> null
+    }
+
     // ------------------------------------------------------------- download
 
     /**
@@ -135,7 +217,16 @@ object PhoneInstallRules {
     }
 
     /** What to tell the bridge, and the person, about a PackageInstaller result. */
-    data class Outcome(val state: String, val message: String?)
+    data class Outcome(
+        val state: String,
+        val message: String?,
+        /**
+         * The APK is still worth having after this: the install failed for a reason a
+         * second try can get past (a dismissed prompt, a full phone, a signature that
+         * is fixed by uninstalling), not because the file itself is wrong.
+         */
+        val keepApk: Boolean = false,
+    )
 
     /**
      * @param platformMessage `EXTRA_STATUS_MESSAGE`, which on a failure carries the
@@ -144,8 +235,8 @@ object PhoneInstallRules {
      */
     fun outcomeOf(status: Int, platformMessage: String?, app: String): Outcome {
         val detail = platformMessage?.trim()?.takeIf { it.isNotEmpty() }
-        fun failed(text: String) =
-            Outcome(PhoneInstallState.FAILED, if (detail != null) "$text ($detail)" else text)
+        fun failed(text: String, keep: Boolean = true) =
+            Outcome(PhoneInstallState.FAILED, if (detail != null) "$text ($detail)" else text, keep)
 
         return when {
             status == PackageInstaller.STATUS_SUCCESS -> Outcome(PhoneInstallState.INSTALLED, null)
@@ -163,10 +254,11 @@ object PhoneInstallRules {
                 failed("The phone blocked installing $app (a device policy or another installer owns it).")
             status == PackageInstaller.STATUS_FAILURE_CONFLICT ->
                 failed("$app conflicts with a package already on the phone.")
-            status == PackageInstaller.STATUS_FAILURE_INVALID -> failed("The APK is invalid or corrupt.")
+            // Nothing a second try changes: the file itself is wrong, or wrong for this phone.
+            status == PackageInstaller.STATUS_FAILURE_INVALID -> failed("The APK is invalid or corrupt.", keep = false)
             status == PackageInstaller.STATUS_FAILURE_STORAGE -> failed("Not enough storage on the phone.")
             status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-                failed("$app is not compatible with this phone (its ABI or minimum Android version).")
+                failed("$app is not compatible with this phone (its ABI or minimum Android version).", keep = false)
             status == PackageInstaller.STATUS_FAILURE_TIMEOUT -> failed("The install timed out.")
             else -> failed("Install failed (status $status).")
         }
