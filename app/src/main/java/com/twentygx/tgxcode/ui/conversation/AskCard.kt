@@ -40,6 +40,8 @@ import com.twentygx.tgxcode.data.model.AskOutcome
 import com.twentygx.tgxcode.data.model.Decision
 import com.twentygx.tgxcode.data.model.PermissionRequestBody
 import com.twentygx.tgxcode.data.model.QuestionSpec
+import com.twentygx.tgxcode.data.model.offersAllowForSession
+import com.twentygx.tgxcode.data.model.toolBody
 import com.twentygx.tgxcode.ui.common.AskButton
 import com.twentygx.tgxcode.ui.common.AskButtonKind
 import com.twentygx.tgxcode.ui.markdown.MarkdownText
@@ -254,29 +256,69 @@ private fun ColumnScope.ToolBody(ask: Ask) {
     }
 }
 
+/**
+ * Allow, Allow for the session (only when the ask offers it), Deny, and a Deny that
+ * takes a note.
+ *
+ * Plain Deny stays one tap. The note field opens from its own button, so a refusal
+ * never costs more than before.
+ */
 @Composable
 private fun ColumnScope.ToolActions(
     ask: Ask,
     busy: Boolean,
     onAnswer: (PermissionRequestBody) -> Unit,
 ) {
+    var noting by remember(ask.requestId) { mutableStateOf(false) }
+    var note by remember(ask.requestId) { mutableStateOf("") }
+
+    fun send(decision: String, feedback: String? = null) =
+        ask.toolBody(decision, feedback)?.let(onAnswer)
+
     AskButton(
         "Allow",
-        { onAnswer(PermissionRequestBody(ask.requestId, Decision.ALLOW)) },
+        { send(Decision.ALLOW) },
         kind = AskButtonKind.Affirmative,
         enabled = !busy,
     )
-    AskButton(
-        "Allow ${ask.toolLabel} all session",
-        { onAnswer(PermissionRequestBody(ask.requestId, Decision.ALLOW_ALWAYS)) },
-        enabled = !busy,
-    )
-    AskButton(
-        "Deny",
-        { onAnswer(PermissionRequestBody(ask.requestId, Decision.DENY)) },
-        kind = AskButtonKind.Destructive,
-        enabled = !busy,
-    )
+    if (ask.offersAllowForSession) {
+        AskButton(
+            "Allow ${ask.toolLabel} for this session",
+            { send(Decision.ALLOW_ALWAYS) },
+            enabled = !busy,
+        )
+    }
+    if (noting) {
+        OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+            placeholder = { Text("Tell Claude what to do instead") },
+            textStyle = MaterialTheme.typography.bodyMedium,
+        )
+        // The text reaches the model only through a bridge that carries `feedback` on a
+        // tool deny, and only for a Claude session; anything else denies without it.
+        Text(
+            "Older bridges, and Codex sessions, ignore the text and deny plainly.",
+            style = MaterialTheme.typography.labelMedium,
+            color = tgx.textFaint,
+        )
+        AskButton(
+            if (note.isBlank()) "Deny" else "Deny with this note",
+            { send(Decision.DENY, note) },
+            kind = AskButtonKind.Destructive,
+            enabled = !busy,
+        )
+        AskButton("Cancel", { noting = false }, enabled = !busy)
+    } else {
+        AskButton(
+            "Deny",
+            { send(Decision.DENY) },
+            kind = AskButtonKind.Destructive,
+            enabled = !busy,
+        )
+        AskButton("Deny with a note…", { noting = true }, enabled = !busy)
+    }
 }
 
 // ---------------------------------------------------------------------- plan
