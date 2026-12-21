@@ -61,6 +61,21 @@ class SettingsStore(private val context: Context) {
         /** A JSON array of strings, newest first: the transcript searches to offer again. */
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
         val NOTIFY_MODE = stringPreferencesKey("notify_mode")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DYNAMIC_COLOUR = booleanPreferencesKey("dynamic_colour")
+    }
+
+    /** Light, dark or the phone's, and whether to take the wallpaper's colours. See [ThemePrefs]. */
+    val theme: Flow<ThemePrefs> = context.dataStore.data.map {
+        ThemePrefs(ThemeMode.from(it[Keys.THEME_MODE]), it[Keys.DYNAMIC_COLOUR] ?: false)
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.stored }
+    }
+
+    suspend fun setDynamicColour(on: Boolean) {
+        context.dataStore.edit { it[Keys.DYNAMIC_COLOUR] = on }
     }
 
     /**

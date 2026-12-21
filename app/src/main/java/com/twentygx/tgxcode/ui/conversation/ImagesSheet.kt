@@ -246,6 +246,8 @@ private fun ImageViewer(
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // Black and white on purpose, in either theme: a photo viewer is a dark room,
+        // as the desktop's image preview stays Graphite under Paper.
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 4.dp),

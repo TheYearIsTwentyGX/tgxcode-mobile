@@ -28,14 +28,10 @@ import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
+import androidx.glance.color.ColorProvider
+import com.twentygx.tgxcode.ui.theme.Paper
 import com.twentygx.tgxcode.MainActivity
 import com.twentygx.tgxcode.R
-import com.twentygx.tgxcode.ui.theme.Blue
-import com.twentygx.tgxcode.ui.theme.Text2
-import com.twentygx.tgxcode.ui.theme.Text3
-import com.twentygx.tgxcode.ui.theme.TextHi
-import com.twentygx.tgxcode.ui.theme.Yellow
 
 /**
  * The home-screen glance: what needs you, and what is working.
@@ -74,12 +70,12 @@ class TgxWidget : GlanceAppWidget() {
     private fun Empty() {
         Text(
             "TGXCode",
-            style = TextStyle(color = ColorProvider(Blue), fontSize = 12.sp, fontWeight = FontWeight.Medium),
+            style = TextStyle(color = WidgetInk.Blue, fontSize = 12.sp, fontWeight = FontWeight.Medium),
         )
         Spacer(GlanceModifier.height(6.dp))
         Text(
             "Open the app to connect.",
-            style = TextStyle(color = ColorProvider(Text2), fontSize = 14.sp),
+            style = TextStyle(color = WidgetInk.Text2, fontSize = 14.sp),
         )
     }
 
@@ -95,7 +91,7 @@ class TgxWidget : GlanceAppWidget() {
             Text(
                 "${model.needs}",
                 style = TextStyle(
-                    color = ColorProvider(if (model.needs > 0) Yellow else Text3),
+                    color = if (model.needs > 0) WidgetInk.Yellow else WidgetInk.Text3,
                     fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
                 ),
@@ -103,7 +99,7 @@ class TgxWidget : GlanceAppWidget() {
             Spacer(GlanceModifier.width(10.dp))
             Text(
                 needsCaption(model.needs),
-                style = TextStyle(color = ColorProvider(TextHi), fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                style = TextStyle(color = WidgetInk.TextHi, fontSize = 15.sp, fontWeight = FontWeight.Medium),
             )
         }
 
@@ -119,19 +115,19 @@ class TgxWidget : GlanceAppWidget() {
                     Text(
                         row.title,
                         maxLines = 1,
-                        style = TextStyle(color = ColorProvider(TextHi), fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                        style = TextStyle(color = WidgetInk.TextHi, fontSize = 13.sp, fontWeight = FontWeight.Medium),
                     )
                     Text(
                         row.activity,
                         maxLines = 1,
-                        style = TextStyle(color = ColorProvider(Text3), fontSize = 12.sp),
+                        style = TextStyle(color = WidgetInk.Text3, fontSize = 12.sp),
                     )
                 }
             }
             if (model.more > 0) {
                 Text(
                     "+${model.more} more",
-                    style = TextStyle(color = ColorProvider(Text3), fontSize = 11.sp),
+                    style = TextStyle(color = WidgetInk.Text3, fontSize = 11.sp),
                 )
             }
         }
@@ -140,7 +136,7 @@ class TgxWidget : GlanceAppWidget() {
         Text(
             if (stale) "${updatedLabel(snapshot.at)} · open the app to refresh" else updatedLabel(snapshot.at),
             maxLines = 1,
-            style = TextStyle(color = ColorProvider(if (stale) Yellow else Text3), fontSize = 11.sp),
+            style = TextStyle(color = if (stale) WidgetInk.Yellow else WidgetInk.Text3, fontSize = 11.sp),
         )
     }
 
@@ -152,4 +148,19 @@ class TgxWidget : GlanceAppWidget() {
 
 class TgxWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TgxWidget()
+}
+
+/**
+ * The widget's text colours, Paper by day and the dark palette by night. A launcher
+ * draws the widget in the *phone's* light or dark, not the app's — the app's own theme
+ * setting never reaches the home screen — so these follow the system, which is what
+ * Glance's day/night provider does. The ground does the same through
+ * `@color/widget_ground` and its `values-night` twin.
+ */
+private object WidgetInk {
+    val Blue = ColorProvider(day = Paper.Blue, night = com.twentygx.tgxcode.ui.theme.Blue)
+    val TextHi = ColorProvider(day = Paper.TextHi, night = com.twentygx.tgxcode.ui.theme.TextHi)
+    val Text2 = ColorProvider(day = Paper.Text2, night = com.twentygx.tgxcode.ui.theme.Text2)
+    val Text3 = ColorProvider(day = Paper.Text3, night = com.twentygx.tgxcode.ui.theme.Text3)
+    val Yellow = ColorProvider(day = Paper.Yellow, night = com.twentygx.tgxcode.ui.theme.Yellow)
 }

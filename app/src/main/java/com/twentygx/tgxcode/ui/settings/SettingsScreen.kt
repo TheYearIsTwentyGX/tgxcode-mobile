@@ -26,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -35,6 +34,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.twentygx.tgxcode.data.repo.ConnState
 import com.twentygx.tgxcode.data.settings.NotifyMode
+import com.twentygx.tgxcode.data.settings.ThemeMode
+import com.twentygx.tgxcode.data.settings.ThemePrefs
+import com.twentygx.tgxcode.ui.theme.ThemeRules
 import com.twentygx.tgxcode.ui.common.EmptyState
 import com.twentygx.tgxcode.ui.theme.Metrics
 import com.twentygx.tgxcode.ui.theme.Pill
@@ -66,6 +68,8 @@ fun SettingsScreen(
     onThinkingExpandedChanged: (Boolean) -> Unit,
     onHapticTickChanged: (Boolean) -> Unit = {},
     onNotifyModeChanged: (NotifyMode) -> Unit = {},
+    onThemeModeChanged: (ThemeMode) -> Unit = {},
+    onDynamicColourChanged: (Boolean) -> Unit = {},
     onGrantInstallPermission: () -> Unit,
     modifier: Modifier = Modifier,
     /** A QR code's text, to go through the same parser as a pasted link. */
@@ -238,7 +242,7 @@ fun SettingsScreen(
                     shape = Pill,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = tgx.blueDeep,
-                        contentColor = Color.White,
+                        contentColor = tgx.onBlueDeep,
                         disabledContainerColor = tgx.s4,
                         disabledContentColor = tgx.textFaint,
                     ),
@@ -370,6 +374,34 @@ fun SettingsScreen(
             }
         }
 
+        // Light or dark, as a radio set like Notify me above: three named choices.
+        Text("Theme", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+        for (mode in ThemeMode.entries) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = Metrics.TouchTarget)
+                    .selectable(selected = state.theme.mode == mode, role = Role.RadioButton) { onThemeModeChanged(mode) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = state.theme.mode == mode, onClick = null)
+                Text(mode.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp))
+            }
+        }
+        // Hidden, not disabled, below Android 12: there are no wallpaper colours to take.
+        if (ThemeRules.dynamicAvailable(android.os.Build.VERSION.SDK_INT)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Use wallpaper colours (Material You)", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Surfaces and the accent follow your wallpaper. Status colours " +
+                            "stay the same: green is live, red is an error.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tgx.textMuted,
+                    )
+                }
+                Switch(checked = state.theme.dynamicColour, onCheckedChange = onDynamicColourChanged)
+            }
+        }
+
         TextButton(onClick = onForget, modifier = Modifier.padding(top = 8.dp)) {
             Text("Forget this bridge", color = tgx.red)
         }
@@ -395,6 +427,7 @@ data class SettingsUiState(
     val thinkingExpanded: Boolean = com.twentygx.tgxcode.data.settings.DEFAULT_THINKING_EXPANDED,
     val hapticTick: Boolean = false,
     val notifyMode: NotifyMode = NotifyMode.Default,
+    val theme: ThemePrefs = ThemePrefs(),
 ) {
     /** One of the two Access fields without the other — never saved, never sent. */
     val accessHalfSet: Boolean get() = accessId.isBlank() != accessSecret.isBlank()
@@ -431,7 +464,7 @@ fun AccessDeniedScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier
             shape = Pill,
             colors = ButtonDefaults.buttonColors(
                 containerColor = tgx.blueDeep,
-                contentColor = Color.White,
+                contentColor = tgx.onBlueDeep,
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -489,7 +522,7 @@ fun NotPairedScreen(
             shape = Pill,
             colors = ButtonDefaults.buttonColors(
                 containerColor = tgx.blueDeep,
-                contentColor = Color.White,
+                contentColor = tgx.onBlueDeep,
             ),
             modifier = Modifier
                 .fillMaxWidth()

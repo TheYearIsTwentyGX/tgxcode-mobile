@@ -63,10 +63,6 @@ import com.twentygx.tgxcode.data.sudo.explanation
 import com.twentygx.tgxcode.ui.common.AskButton
 import com.twentygx.tgxcode.ui.common.AskButtonKind
 import com.twentygx.tgxcode.ui.theme.Metrics
-import com.twentygx.tgxcode.ui.theme.OnOrange
-import com.twentygx.tgxcode.ui.theme.Orange
-import com.twentygx.tgxcode.ui.theme.OrangeCont
-import com.twentygx.tgxcode.ui.theme.OrangeTint
 import com.twentygx.tgxcode.ui.theme.Pill
 import com.twentygx.tgxcode.ui.theme.Radius
 import com.twentygx.tgxcode.ui.theme.TgxType
@@ -128,9 +124,9 @@ fun SudoCard(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(Radius.Lg))
-            .background(OrangeTint)
-            .border(1.dp, Orange, RoundedCornerShape(Radius.Lg))
-            .drawBehind { drawRect(Orange, Offset.Zero, Size(4.dp.toPx(), size.height)) }
+            .background(colors.orangeTint)
+            .border(1.dp, colors.orange, RoundedCornerShape(Radius.Lg))
+            .drawBehind { drawRect(colors.orange, Offset.Zero, Size(4.dp.toPx(), size.height)) }
             .then(if (compact) Modifier else Modifier.heightIn(max = screenHeight * 0.7f))
             .padding(Metrics.CardPadding),
     ) {
@@ -160,7 +156,7 @@ fun SudoCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (state is SudoCardState.NotLinked && state.removed != null ||
                             state == SudoCardState.SavedFailed
-                        ) Orange else colors.textMuted,
+                        ) colors.orange else colors.textMuted,
                     )
                 }
             }
@@ -181,6 +177,7 @@ fun SudoCard(
 
 @Composable
 private fun SudoHead(ask: SudoAsk) {
+    val colors = tgx
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
             heading()
@@ -194,10 +191,10 @@ private fun SudoHead(ask: SudoAsk) {
         Text(
             "ROOT",
             style = TgxType.askKind.copy(fontWeight = FontWeight.Bold),
-            color = OnOrange,
-            modifier = Modifier.background(Orange, RoundedCornerShape(Radius.Xs)).padding(horizontal = 6.dp, vertical = 1.dp),
+            color = colors.onOrange,
+            modifier = Modifier.background(colors.orange, RoundedCornerShape(Radius.Xs)).padding(horizontal = 6.dp, vertical = 1.dp),
         )
-        Text("sudo", style = TgxType.askKind, color = Orange)
+        Text("sudo", style = TgxType.askKind, color = colors.orange)
         Text(
             "wants to run as ${ask.runsAs}",
             style = MaterialTheme.typography.bodySmall,
@@ -211,6 +208,8 @@ private fun SudoHead(ask: SudoAsk) {
 /** The desktop's shield, drawn: an outline with a filled centre. */
 @Composable
 private fun Shield() {
+    // Read here: the draw lambda below is not composable.
+    val orange = tgx.orange
     Canvas(Modifier.size(18.dp)) {
         val w = size.width
         val h = size.height
@@ -223,7 +222,7 @@ private fun Shield() {
             lineTo(w * 0.1f, h * 0.2f)
             close()
         }
-        drawPath(path, Orange)
+        drawPath(path, orange)
     }
 }
 
@@ -281,7 +280,7 @@ private fun SudoBody(ask: SudoAsk, sessionTitle: String?, compact: Boolean) {
         Text(
             "The last password was not accepted. Try ${ask.attempt} of sudo's usual 3.",
             style = MaterialTheme.typography.bodySmall,
-            color = Orange,
+            color = colors.orange,
         )
     }
 }
@@ -340,6 +339,7 @@ private fun Fact(label: String, value: String) {
  */
 @Composable
 private fun HoldToApprove(askId: String, enabled: Boolean, busy: Boolean, onApproved: () -> Unit) {
+    val colors = tgx
     val progress = remember(askId) { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -360,9 +360,9 @@ private fun HoldToApprove(askId: String, enabled: Boolean, busy: Boolean, onAppr
             .fillMaxWidth()
             .heightIn(min = Metrics.AskButtonHeight)
             .clip(Pill)
-            .background(OrangeCont)
+            .background(colors.orangeCont)
             .drawBehind {
-                drawRect(Orange.copy(alpha = 0.35f), size = Size(size.width * progress.value, size.height))
+                drawRect(colors.orange.copy(alpha = 0.35f), size = Size(size.width * progress.value, size.height))
             }
             .semantics(mergeDescendants = true) {
                 role = Role.Button
@@ -405,7 +405,7 @@ private fun HoldToApprove(askId: String, enabled: Boolean, busy: Boolean, onAppr
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = Orange)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = colors.orange)
     }
     if (obscured) {
         Text(

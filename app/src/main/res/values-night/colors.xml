@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The dark counterparts of values/colors.xml: mobile.css's bg, s1 and outline-soft. -->
+    <color name="window_background">#131314</color>
+    <color name="widget_ground">#1B1C1D</color>
+    <color name="widget_edge">#2B2D2F</color>
+</resources>

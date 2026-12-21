@@ -139,7 +139,7 @@ fun AskButton(
             shape = Pill,
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (kind == AskButtonKind.Affirmative) colors.blueDeep else colors.s5,
-                contentColor = if (kind == AskButtonKind.Affirmative) Color.White
+                contentColor = if (kind == AskButtonKind.Affirmative) colors.onBlueDeep
                 else MaterialTheme.colorScheme.onSurface,
                 disabledContainerColor = colors.s4,
                 disabledContentColor = colors.textFaint,

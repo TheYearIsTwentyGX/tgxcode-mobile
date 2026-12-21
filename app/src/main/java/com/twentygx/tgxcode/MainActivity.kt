@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.twentygx.tgxcode.ui.AppViewModel
 import com.twentygx.tgxcode.ui.TgxCodeRoot
@@ -37,8 +38,9 @@ class MainActivity : ComponentActivity() {
         consume(intent)
 
         setContent {
-            TgxCodeTheme {
-                val container = (application as TgxApp).container
+            val container = (application as TgxApp).container
+            val theme by container.theme.collectAsStateWithLifecycle()
+            TgxCodeTheme(theme) {
                 val vm: AppViewModel = viewModel(factory = AppViewModel.Factory(container))
 
                 val sessionId by pendingSessionId

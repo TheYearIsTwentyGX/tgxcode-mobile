@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The bg token from claude-sessions/web/mobile.css. -->
-    <color name="window_background">#131314</color>
+    <!--
+      The page's bg token, by the phone's light or dark: Paper's here, the dark one in
+      values-night. Only the first frame before Compose paints and the widget read
+      these; the app's own Theme setting takes over from there (TgxCodeTheme sets the
+      window background), and the widget always follows the phone.
+    -->
+    <color name="window_background">#F4F2ED</color>
+    <!-- The widget's ground and edge: Paper's s1 and outline-soft. -->
+    <color name="widget_ground">#FBFAF7</color>
+    <color name="widget_edge">#DDD8CD</color>
     <!-- The blue the launcher icon's gradient runs between. -->
     <color name="ic_launcher_background_top">#A8C7FA</color>
     <color name="ic_launcher_background_bottom">#7FA8E8</color>

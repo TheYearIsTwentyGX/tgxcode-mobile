@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      windowBackground is the bg token from mobile.css. Without it there is a white flash
-      between the window opening and Compose painting, which on a dark app reads as
-      a bug every single launch.
+      windowBackground is the page's bg token, light or dark by the phone's mode
+      (values-night/colors.xml). Without it there is a white flash between the window
+      opening and Compose painting, which on a dark app reads as a bug every single
+      launch. The bar flags below are overridden at once by enableEdgeToEdge().
     -->
     <style name="Theme.TGXCode" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
