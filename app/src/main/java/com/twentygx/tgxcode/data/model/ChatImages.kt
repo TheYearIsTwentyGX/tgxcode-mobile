@@ -77,6 +77,11 @@ data class ImageAnchor(
     val kind: String? = null,
     val id: String,
     val offset: Long? = null,
+    /**
+     * The turn the row sits in, for a jump that cannot find [id] itself — a search hit
+     * names an event the app may not draw as a row. Never on the wire.
+     */
+    val turnId: String? = null,
 )
 
 /**

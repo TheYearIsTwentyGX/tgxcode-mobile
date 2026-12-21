@@ -65,6 +65,7 @@ import com.twentygx.tgxcode.data.model.SendRequest
 import com.twentygx.tgxcode.data.model.RestartRequest
 import com.twentygx.tgxcode.data.model.RestartResponse
 import com.twentygx.tgxcode.data.model.SendResponse
+import com.twentygx.tgxcode.data.model.SearchResponse
 import com.twentygx.tgxcode.data.model.SessionDetail
 import com.twentygx.tgxcode.data.model.SessionImages
 import com.twentygx.tgxcode.data.model.SessionPrsResponse
@@ -92,6 +93,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -167,6 +169,33 @@ class BridgeApi(
             "from" to from.toString(),
             "to" to to.toString(),
         )
+
+    /**
+     * Full text across every session's transcript: the words inside it, not its title.
+     * All of [q]'s words must be in one message; a `"quoted phrase"` is kept whole.
+     *
+     * Cancelling the caller aborts the HTTP call itself, not just the wait for it: a
+     * search-as-you-type fires one per pause, and the bridge answers on its one
+     * thread, so an abandoned query should stop costing it anything.
+     */
+    suspend fun search(
+        q: String,
+        kinds: List<String>? = null,
+        project: String? = null,
+        limit: Int? = null,
+        perSession: Int? = null,
+    ): ApiResult<SearchResponse> = execute(serializer(), clients.api, abortOnCancel = true) { config ->
+        Request.Builder().url(
+            config.url(
+                "api/search",
+                "q" to q,
+                "kinds" to kinds?.takeIf { it.isNotEmpty() }?.joinToString(","),
+                "project" to project,
+                "limit" to limit?.toString(),
+                "perSession" to perSession?.toString(),
+            ),
+        ).get().build()
+    }
 
     /** Every image in the conversation, once each — the Images sheet. No bytes. */
     suspend fun images(sessionId: String): ApiResult<SessionImages> =
@@ -1031,8 +1060,9 @@ class BridgeApi(
     private suspend fun <T> execute(
         deserializer: KSerializer<T>,
         client: OkHttpClient,
+        abortOnCancel: Boolean = false,
         build: (BridgeConfig) -> Request,
-    ): ApiResult<T> = executeWith(client, build) { response ->
+    ): ApiResult<T> = executeWith(client, build, abortOnCancel) { response ->
         AppJson.decodeFromString(deserializer, response.body.string())
     }
 
@@ -1040,6 +1070,7 @@ class BridgeApi(
     private suspend fun <T> executeWith(
         client: OkHttpClient,
         build: (BridgeConfig) -> Request,
+        abortOnCancel: Boolean = false,
         read: (okhttp3.Response) -> T,
     ): ApiResult<T> = withContext(Dispatchers.IO) {
         val config = configProvider()
@@ -1047,8 +1078,13 @@ class BridgeApi(
             Tgx.w("request skipped: no bridge configured")
             return@withContext ApiResult.Http(0, "No bridge configured")
         }
+        val call = client.newCall(build(config))
+        // Off for every other route: a send whose screen went away should still land.
+        val abort = if (abortOnCancel) {
+            coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) call.cancel() }
+        } else null
         try {
-            client.newCall(build(config)).execute().use { response ->
+            call.execute().use { response ->
                 // Before the status check, because one of the shapes is a 200 login
                 // page — and before reading the body, which is Cloudflare's, not ours.
                 if (AccessChallenge.isChallenge(response)) {
@@ -1079,6 +1115,8 @@ class BridgeApi(
         } catch (t: Throwable) {
             Tgx.w("request failed", t)
             ApiResult.Offline(t)
+        } finally {
+            abort?.dispose()
         }
     }
 

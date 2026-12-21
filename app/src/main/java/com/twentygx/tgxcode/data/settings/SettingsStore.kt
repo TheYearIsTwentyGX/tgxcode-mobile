@@ -58,6 +58,8 @@ class SettingsStore(private val context: Context) {
         val HAPTIC_TICK = booleanPreferencesKey("haptic_tick")
         /** The newest requested notification shown, epoch millis: the catch-up's watermark. */
         val REQUESTED_SEEN_AT = longPreferencesKey("requested_seen_at")
+        /** A JSON array of strings, newest first: the transcript searches to offer again. */
+        val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
         val NOTIFY_MODE = stringPreferencesKey("notify_mode")
     }
 
@@ -77,6 +79,20 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setHapticTick(on: Boolean) {
         context.dataStore.edit { it[Keys.HAPTIC_TICK] = on }
+    }
+
+    /** The last few transcript searches, newest first. App-local: the bridge keeps none. */
+    val recentSearches: Flow<List<String>> =
+        context.dataStore.data.map { RecentSearches.decode(it[Keys.RECENT_SEARCHES]) }
+
+    suspend fun rememberSearch(query: String) = editRecentSearches { RecentSearches.push(it, query) }
+
+    suspend fun forgetSearch(query: String) = editRecentSearches { RecentSearches.remove(it, query) }
+
+    private suspend fun editRecentSearches(change: (List<String>) -> List<String>) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.RECENT_SEARCHES] = RecentSearches.encode(change(RecentSearches.decode(prefs[Keys.RECENT_SEARCHES])))
+        }
     }
 
     /** Whether a turn finishing is notified too, beyond asks and failures. See [NotifyMode]. */

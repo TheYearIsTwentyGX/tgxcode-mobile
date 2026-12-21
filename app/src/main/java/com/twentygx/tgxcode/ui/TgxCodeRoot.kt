@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.AlertDialog
@@ -71,6 +72,7 @@ import com.twentygx.tgxcode.ui.common.ConnectionBanner
 import com.twentygx.tgxcode.ui.common.connectionNotice
 import com.twentygx.tgxcode.ui.common.PreviewChips
 import com.twentygx.tgxcode.ui.preview.PreviewScreen
+import com.twentygx.tgxcode.ui.search.SearchScreen
 import com.twentygx.tgxcode.ui.preview.clearPreviewData
 import com.twentygx.tgxcode.ui.conversation.ImagesSheet
 import com.twentygx.tgxcode.ui.conversation.ComposerControls
@@ -100,6 +102,7 @@ import com.twentygx.tgxcode.ui.tasks.TaskActions
 import com.twentygx.tgxcode.ui.tasks.TasksScreen
 import com.twentygx.tgxcode.ui.settings.AccessDeniedScreen
 import com.twentygx.tgxcode.ui.settings.NotPairedScreen
+import com.twentygx.tgxcode.ui.search.SearchScreen
 import com.twentygx.tgxcode.ui.settings.SettingsScreen
 import com.twentygx.tgxcode.data.install.PhoneInstallRules
 import com.twentygx.tgxcode.ui.installs.InstallsScreen
@@ -120,6 +123,7 @@ import kotlinx.serialization.Serializable
 @Serializable object Schedules
 @Serializable object Snippets
 @Serializable object Installs
+@Serializable object Search
 @Serializable data class Conversation(val sessionId: String)
 @Serializable data class Subagent(val sessionId: String, val toolUseId: String)
 @Serializable data class DevPreview(val sessionId: String, val port: Int)
@@ -296,12 +300,14 @@ fun TgxCodeRoot(
     val onSchedules = destination?.hasRoute(Schedules::class) == true
     val onSnippets = destination?.hasRoute(Snippets::class) == true
     val onInstalls = destination?.hasRoute(Installs::class) == true
+    val onSearch = destination?.hasRoute(Search::class) == true
+    val onSessions = destination?.hasRoute(Sessions::class) == true
     val onTasks = destination?.hasRoute(Tasks::class) == true
     val onPreview = destination?.hasRoute(DevPreview::class) == true
     // Hidden on a conversation, exactly like mobile.css hides the tab bar there —
     // one screen at a time is the whole shape of this surface.
     val pushed = onConversation || onSettings || onNotifications || onSubagent || onSchedules || onSnippets ||
-        onInstalls || onPreview
+        onInstalls || onPreview || onSearch
     val showTabs = !pushed
 
     val title = when {
@@ -313,6 +319,7 @@ fun TgxCodeRoot(
         onSchedules -> "Schedules"
         onSnippets -> "Snippets"
         onInstalls -> "Phone installs"
+        onSearch -> "Search"
         destination?.hasRoute(Tasks::class) == true -> "Tasks"
         destination?.hasRoute(NewSession::class) == true -> "Start a session"
         else -> "Sessions"
@@ -474,6 +481,11 @@ fun TgxCodeRoot(
                                             )
                                         }
                                     }
+                                }
+                            }
+                            if (onSessions && connection != ConnState.Unconfigured) {
+                                IconButton(onClick = { nav.navigate(Search) { launchSingleTop = true } }) {
+                                    Icon(Icons.Default.Search, contentDescription = "Search conversations")
                                 }
                             }
                             if (onTasks) {
@@ -944,6 +956,17 @@ fun TgxCodeRoot(
                             onAppDetails = { BackgroundIntents.openAppDetails(context) },
                             sudo = sudoSection.takeIf { !connection.isRefused && connection != ConnState.Unconfigured },
                             connection = connection,
+                        )
+                    }
+                    composable<Search> {
+                        SearchScreen(
+                            api = vm.api,
+                            settings = vm.settings,
+                            // The same jump the Images sheet makes, from the same place.
+                            onOpenHit = { id, anchor ->
+                                imageJump = anchor
+                                nav.navigate(Conversation(id))
+                            },
                         )
                     }
                     composable<Installs> {
