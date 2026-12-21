@@ -459,7 +459,9 @@ only real cost is that liveness becomes a couple of seconds granular instead of 
 
 The connection dot becomes a **ring** rather than a filled circle, with a banner saying
 the network will not carry a live stream, because an unexplained two-second lag reads as
-a broken app.
+a broken app. Offline and Reconnecting get banners with their own wording too
+(`ui/common/ConnectionBanner.kt`). Each waits until its state has held for 3s, and each
+has a **Retry now** button that opens a fresh socket.
 
 **`?tail=0` needs a bridge on post-#31 `main`.** It landed in that PR; before it, the
 guard was `want > 0`, under which `tail=0` falls through to a *full* read — the entire
