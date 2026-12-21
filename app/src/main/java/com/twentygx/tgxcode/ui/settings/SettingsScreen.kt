@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,12 +27,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.twentygx.tgxcode.data.repo.ConnState
+import com.twentygx.tgxcode.data.settings.NotifyMode
 import com.twentygx.tgxcode.ui.common.EmptyState
 import com.twentygx.tgxcode.ui.theme.Metrics
 import com.twentygx.tgxcode.ui.theme.Pill
@@ -61,6 +65,7 @@ fun SettingsScreen(
     onInstallAppsChanged: (Boolean) -> Unit,
     onThinkingExpandedChanged: (Boolean) -> Unit,
     onHapticTickChanged: (Boolean) -> Unit = {},
+    onNotifyModeChanged: (NotifyMode) -> Unit = {},
     onGrantInstallPermission: () -> Unit,
     modifier: Modifier = Modifier,
     /** Null until paired: the snippets live on the bridge, so there is nothing to edit before. */
@@ -340,6 +345,23 @@ fun SettingsScreen(
             Switch(checked = state.hapticTick, onCheckedChange = onHapticTickChanged)
         }
 
+        // What else is worth a notification beyond an ask. A radio pair, not a switch:
+        // both choices have a name worth reading.
+        Text("Notify me", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+        for (mode in NotifyMode.entries) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = Metrics.TouchTarget)
+                    .selectable(selected = state.notifyMode == mode, role = Role.RadioButton) { onNotifyModeChanged(mode) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = state.notifyMode == mode, onClick = null)
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(mode.label, style = MaterialTheme.typography.bodyMedium)
+                    Text(mode.hint, style = MaterialTheme.typography.bodySmall, color = tgx.textMuted)
+                }
+            }
+        }
+
         TextButton(onClick = onForget, modifier = Modifier.padding(top = 8.dp)) {
             Text("Forget this bridge", color = tgx.red)
         }
@@ -362,6 +384,7 @@ data class SettingsUiState(
     val canInstallApps: Boolean = false,
     val thinkingExpanded: Boolean = com.twentygx.tgxcode.data.settings.DEFAULT_THINKING_EXPANDED,
     val hapticTick: Boolean = false,
+    val notifyMode: NotifyMode = NotifyMode.Default,
 ) {
     /** One of the two Access fields without the other — never saved, never sent. */
     val accessHalfSet: Boolean get() = accessId.isBlank() != accessSecret.isBlank()

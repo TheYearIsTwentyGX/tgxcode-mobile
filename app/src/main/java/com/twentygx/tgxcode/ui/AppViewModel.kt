@@ -266,6 +266,11 @@ class AppViewModel(
             }
         }
         viewModelScope.launch {
+            container.settings.notifyMode.collect { mode ->
+                _settingsUi.value = _settingsUi.value.copy(notifyMode = mode)
+            }
+        }
+        viewModelScope.launch {
             container.phoneInstalls.canInstall.collect { can ->
                 _settingsUi.value = _settingsUi.value.copy(canInstallApps = can)
             }
@@ -947,6 +952,10 @@ class AppViewModel(
 
     fun setHapticTick(on: Boolean) = viewModelScope.launch {
         container.settings.setHapticTick(on)
+    }
+
+    fun setNotifyMode(mode: com.twentygx.tgxcode.data.settings.NotifyMode) = viewModelScope.launch {
+        container.settings.setNotifyMode(mode)
     }
 
     /** The phone-installs queue, for the Installs screen. */
