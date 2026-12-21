@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The one place the camera may write: cache/camera/. FileProvider hands the camera app a
+  content:// URI into it for a single capture, so nothing else under the app's storage is
+  ever exposed, and the app asks for no storage or camera permission.
+-->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>

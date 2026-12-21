@@ -48,8 +48,10 @@ import androidx.compose.ui.unit.dp
 import android.net.Uri
 import com.twentygx.tgxcode.data.attach.MAX_ATTACHMENTS
 import com.twentygx.tgxcode.data.attach.StagedFile
+import com.twentygx.tgxcode.ui.common.DictationButton
 import com.twentygx.tgxcode.ui.common.effortOptions
 import com.twentygx.tgxcode.ui.common.modelOptions
+import com.twentygx.tgxcode.ui.common.rememberDictation
 import com.twentygx.tgxcode.ui.conversation.AttachButton
 import com.twentygx.tgxcode.ui.conversation.AttachmentStrip
 import com.twentygx.tgxcode.core.ago
@@ -345,15 +347,26 @@ fun NewSessionScreen(
         }
 
         Text("First message", style = MaterialTheme.typography.labelMedium, color = tgx.textMuted)
+        // The prompt is a plain string with no caret of its own here, so dictation appends.
+        val dictation = rememberDictation { dictated, _ -> onPromptChanged(dictated) }
         OutlinedTextField(
             value = prompt,
-            onValueChange = onPromptChanged,
+            onValueChange = {
+                if (it != prompt) dictation.cancel()
+                onPromptChanged(it)
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 140.dp)
                 .focusRequester(promptFocus),
             placeholder = { Text("What should it do?") },
             textStyle = MaterialTheme.typography.bodyMedium,
+            trailingIcon = if (dictation.available) {
+                { DictationButton(dictation = dictation, text = prompt, selection = null) }
+            } else {
+                null
+            },
+            supportingText = dictation.state.status?.let { status -> { Text(status) } },
         )
 
         // Held until Start, which uploads them into the folder picked above and only
@@ -408,7 +421,10 @@ fun NewSessionScreen(
         }
 
         Button(
-            onClick = onStart,
+            onClick = {
+                dictation.cancel()
+                onStart()
+            },
             enabled = !busy && ready,
             shape = Pill,
             colors = ButtonDefaults.buttonColors(

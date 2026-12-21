@@ -13,6 +13,13 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!--
+      Dictation (SpeechRecognizer). Asked for when the mic is first tapped, never at
+      launch. There is no CAMERA permission on purpose: the Camera item hands the shot
+      to the camera app (TakePicture), and declaring CAMERA here would make that
+      intent demand it of us.
+    -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!--
       Lets the app show the system's one-tap "let it run in the background?" dialog. The
       exemption is what keeps the connection, and permits starting a foreground service
       from the background, on a phone that otherwise freezes it. Play restricts this
@@ -39,6 +46,19 @@
     <uses-permission
         android:name="android.permission.NEARBY_WIFI_DEVICES"
         android:usesPermissionFlags="neverForLocation" />
+
+    <!--
+      Package visibility (Android 11+): without these, "is there a recognizer" and "is
+      there a camera app" both answer no, and the mic and Camera would never show.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".TgxApp"
@@ -161,6 +181,17 @@
             android:name=".service.InstallService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Camera captures only: the paths file exposes cache/camera/ and nothing else. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <receiver
             android:name=".service.AskActionReceiver"

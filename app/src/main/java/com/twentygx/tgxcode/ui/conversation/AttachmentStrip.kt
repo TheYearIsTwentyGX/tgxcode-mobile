@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,7 +43,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.io.File
 import com.twentygx.tgxcode.data.attach.AttachmentSource
+import com.twentygx.tgxcode.data.attach.CameraCapture
 import com.twentygx.tgxcode.data.attach.MAX_ATTACHMENTS
 import com.twentygx.tgxcode.data.attach.StageState
 import com.twentygx.tgxcode.data.attach.StagedFile
@@ -53,10 +56,10 @@ import com.twentygx.tgxcode.ui.theme.TgxType
 import com.twentygx.tgxcode.ui.theme.tgx
 
 /**
- * The + beside a message box: Photo or File.
+ * The + beside a message box: Photo, Camera or File.
  *
- * The system photo picker and the document picker, so there is no storage permission
- * anywhere in the app — the pick is the grant. [remaining] caps a multi-pick at what the
+ * The system photo picker, the camera app and the document picker, so there is no
+ * storage or camera permission anywhere in the app — the pick is the grant. [remaining] caps a multi-pick at what the
  * message still has room for; at zero the button stays but does nothing, and the strip
  * already shows why.
  */
@@ -78,6 +81,21 @@ fun AttachButton(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris -> if (uris.isNotEmpty()) onPicked(uris) }
 
+    // The camera app writes into a file we made before it opened. The path is saved
+    // across the trip: the camera is a heavy app, and if the phone reclaims this process
+    // meanwhile, the shot is still there to be attached when the result comes back.
+    val context = LocalContext.current
+    val cameraOffered = remember { CameraCapture.available(context) }
+    var shotPath by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val file = shotPath?.let(::File)
+        shotPath = null
+        if (file != null) {
+            // A cancelled shot leaves an empty file behind; it goes now rather than at the sweep.
+            if (taken && file.length() > 0) onPicked(listOf(CameraCapture.uriFor(context, file))) else file.delete()
+        }
+    }
+
     Box {
         IconButton(
             onClick = { open = true },
@@ -95,6 +113,21 @@ fun AttachButton(
                     if (remaining >= 2) photos.launch(request) else photo.launch(request)
                 },
             )
+            if (cameraOffered) {
+                DropdownMenuItem(
+                    text = { Text("Camera") },
+                    onClick = {
+                        open = false
+                        // Straight into the same onPicked as a picked photo, so the cap, the
+                        // re-encode (a camera JPEG is 4000px) and the upload and retry states
+                        // are all the ones a picked photo gets.
+                        val file = runCatching { CameraCapture.newFile(context) }.getOrNull() ?: return@DropdownMenuItem
+                        shotPath = file.path
+                        runCatching { camera.launch(CameraCapture.uriFor(context, file)) }
+                            .onFailure { shotPath = null; file.delete() }
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text("File") },
                 onClick = {
