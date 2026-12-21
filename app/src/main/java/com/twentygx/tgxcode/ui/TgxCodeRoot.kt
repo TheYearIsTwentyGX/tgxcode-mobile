@@ -156,6 +156,7 @@ fun TgxCodeRoot(
     val board by vm.repo.board.collectAsStateWithLifecycle()
     val sessions by vm.repo.sessions.collectAsStateWithLifecycle()
     val conversation by vm.repo.conversation.collectAsStateWithLifecycle()
+    val outbox by vm.outbox.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val draft by vm.draft.collectAsStateWithLifecycle()
     val sending by vm.sending.collectAsStateWithLifecycle()
@@ -781,6 +782,9 @@ fun TgxCodeRoot(
                                 onTurnsOpenChanged = { turnsOpen = it },
                                 later = later.filter { it.sessionId == sessionId },
                                 onOpenLater = { laterOpen = true },
+                                outbox = outbox.filter { it.sessionId == sessionId },
+                                onRetryOutbox = { vm.retryOutbox() },
+                                onEditQueued = { vm.editQueued(it) },
                                 jumpToAnchor = imageJump,
                                 onAnchorTaken = { imageJump = null },
                                 onNotice = vm::notice,

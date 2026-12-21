@@ -96,6 +96,10 @@ fun ConversationScreen(
     /** This session's scheduled messages, for the strip above the composer. */
     later: List<com.twentygx.tgxcode.data.model.LaterMessage> = emptyList(),
     onOpenLater: () -> Unit = {},
+    /** This session's messages waiting for the bridge. */
+    outbox: List<com.twentygx.tgxcode.data.compose.OutboxItem> = emptyList(),
+    onRetryOutbox: () -> Unit = {},
+    onEditQueued: (com.twentygx.tgxcode.data.compose.OutboxItem) -> Unit = {},
     /** Where an image appeared, from the Images sheet's Jump to message; taken once. */
     jumpToAnchor: ImageAnchor? = null,
     onAnchorTaken: () -> Unit = {},
@@ -429,6 +433,7 @@ fun ConversationScreen(
         )
 
         LaterStrip(later, onOpenLater)
+        OutboxStrip(outbox, onRetryOutbox, onEditQueued)
 
         Composer(
             text = draft,

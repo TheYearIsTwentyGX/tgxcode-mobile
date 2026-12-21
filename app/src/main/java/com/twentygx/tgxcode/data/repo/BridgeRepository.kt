@@ -1,6 +1,7 @@
 package com.twentygx.tgxcode.data.repo
 
 import com.twentygx.tgxcode.core.ApiResult
+import com.twentygx.tgxcode.data.compose.OutboxRules
 import com.twentygx.tgxcode.core.Tgx
 import com.twentygx.tgxcode.core.getOrNull
 import com.twentygx.tgxcode.core.isAccessDenied
@@ -152,6 +153,14 @@ data class AgentView(
     val log: Conversation,
     val loading: Boolean = false,
 )
+
+/** What became of a [BridgeRepository.deliver]. */
+sealed interface Delivery {
+    data object Sent : Delivery
+
+    /** @param unreached the request provably never left the phone; see [OutboxRules.neverReached]. */
+    data class Failed(val why: String, val unreached: Boolean) : Delivery
+}
 
 /** Messages that never became a turn, handed back for the composer of [sessionId]. */
 data class Unsent(val sessionId: String, val texts: List<String>, val kind: String? = null)
@@ -1648,6 +1657,31 @@ class BridgeRepository(
         fromUuid: String? = null,
         attachments: List<AttachmentRef> = emptyList(),
     ): String? {
+        return when (val outcome = deliver(sessionId, text, mode, model, effort, fork, fromUuid, attachments)) {
+            Delivery.Sent -> null
+            is Delivery.Failed -> {
+                _messages.emit(UserMessage("Did not send: ${outcome.why}", isError = true))
+                text
+            }
+        }
+    }
+
+    /**
+     * [send] without the toast: what became of it, for a caller that decides for itself
+     * what a failure means. The outbox is that caller. A message that never reached the
+     * bridge waits there for the connection, where any other failure goes back to its
+     * author.
+     */
+    suspend fun deliver(
+        sessionId: String,
+        text: String,
+        mode: String,
+        model: String = "",
+        effort: String? = null,
+        fork: Boolean = false,
+        fromUuid: String? = null,
+        attachments: List<AttachmentRef> = emptyList(),
+    ): Delivery {
         // permissionMode is always sent, never conditionally — an absent one
         // normalises to `auto` server-side, so omitting it would quietly drop a
         // session out of acceptEdits on every message.
@@ -1664,12 +1698,12 @@ class BridgeRepository(
                         _conversation.value = open.copy(runner = status)
                     }
                 }
-                null
+                Delivery.Sent
             }
-            else -> {
-                _messages.emit(UserMessage("Did not send: ${sendRefusal(result)}", isError = true))
-                text
-            }
+            else -> Delivery.Failed(
+                why = sendRefusal(result),
+                unreached = result is ApiResult.Offline && OutboxRules.neverReached(result.cause),
+            )
         }
     }
 
