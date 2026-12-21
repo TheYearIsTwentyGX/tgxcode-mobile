@@ -181,6 +181,9 @@ fun ConversationScreen(
     /** A turn picked in the turn sheet, to scroll to once it is loaded. */
     var jumpTo by rememberSaveable(conversation.sessionId) { mutableStateOf<String?>(null) }
 
+    /** Where [jumpTo] lands if it never turns up as a row: its turn. Set with an anchor. */
+    var jumpFallback by remember(conversation.sessionId) { mutableStateOf<String?>(null) }
+
     val nearEndSlopPx = with(LocalDensity.current) { Metrics.StickToBottomSlop.roundToPx() }
     val distanceFromEnd by remember { derivedStateOf { listState.layoutInfo.distanceFromEnd() } }
 
@@ -292,8 +295,15 @@ fun ConversationScreen(
     LaunchedEffect(jumpToAnchor) {
         val anchor = jumpToAnchor ?: return@LaunchedEffect
         onAnchorTaken()
+        // A search hit names an event the app may not draw as a row; its turn is.
+        jumpFallback = anchor.turnId
         if (anchor.id in conversation.indexById) {
             jumpTo = anchor.id
+            return@LaunchedEffect
+        }
+        // The turn is in hand, so the event would have been: it is not coming.
+        if (anchor.turnId != null && anchor.turnId in conversation.indexById) {
+            jumpTo = anchor.turnId
             return@LaunchedEffect
         }
         val from = earlierStartFor(anchor, conversation.turns, conversation.windowStart)
@@ -307,7 +317,7 @@ fun ConversationScreen(
                 jumpTo = anchor.id
                 onLoadEarlier(null)
             }
-            else -> onNotice("That image is not in the loaded transcript.")
+            else -> onNotice("That message is not in the loaded transcript.")
         }
     }
 
@@ -328,10 +338,13 @@ fun ConversationScreen(
     /** A jump lands once its turn is in hand — straight away if it already was. */
     LaunchedEffect(jumpTo, rowCount) {
         val id = jumpTo ?: return@LaunchedEffect
-        val at = conversation.indexById[id] ?: return@LaunchedEffect
+        val at = conversation.indexById[id]
+            ?: jumpFallback?.let { conversation.indexById[it] }
+            ?: return@LaunchedEffect
         pinned = false
         listState.requestScrollToItem(at + headerCount)
         jumpTo = null
+        jumpFallback = null
     }
 
     // Quote in reply: append to the draft, then put the caret in the composer.
