@@ -34,6 +34,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -219,17 +220,22 @@ fun TgxCodeRoot(
 
     LaunchedEffect(Unit) {
         vm.repo.messages.collect { message ->
-            snackbar.showSnackbar(
+            // An Undo is about the latest thing you did, so it takes the place of
+            // whatever is showing rather than queueing behind it: three archives in a
+            // row would otherwise make the first Undo wait its turn.
+            if (message.actionLabel != null) snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(
                 message = message.text,
+                actionLabel = message.actionLabel,
                 // An error you cannot finish reading is not much better than no
                 // error, and these carry the reason a send or an answer failed.
                 withDismissAction = message.isError,
-                duration = if (message.isError) {
-                    SnackbarDuration.Long
-                } else {
-                    SnackbarDuration.Short
+                duration = when {
+                    message.isError || message.actionLabel != null -> SnackbarDuration.Long
+                    else -> SnackbarDuration.Short
                 },
             )
+            if (result == SnackbarResult.ActionPerformed) message.onAction?.invoke()
         }
     }
     LaunchedEffect(Unit) {
@@ -572,6 +578,8 @@ fun TgxCodeRoot(
                                 secret = secretActions,
                                 prs = prs,
                                 onOptions = vm::openSessionSheet,
+                                onPin = vm::setPinned,
+                                onArchive = vm::setArchived,
                                 onPreview = openPreview,
                                 showArchived = showArchived,
                                 onShowArchivedChanged = { showArchived = it },

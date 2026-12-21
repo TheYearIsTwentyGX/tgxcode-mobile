@@ -1,6 +1,20 @@
 package com.twentygx.tgxcode.ui.sessions
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -85,6 +99,10 @@ fun SessionsScreen(
     prs: PrsPayload?,
     /** The row's long press: pin, archive, rename, delete, and its pull requests. */
     onOptions: (SessionSummary) -> Unit,
+    /** Swipe start→end: pin, or unpin. The same call the sheet makes. */
+    onPin: (SessionSummary, Boolean) -> Unit = { _, _ -> },
+    /** Swipe end→start: archive, or unarchive. The same call the sheet makes. */
+    onArchive: (SessionSummary, Boolean) -> Unit = { _, _ -> },
     showArchived: Boolean = false,
     onShowArchivedChanged: (Boolean) -> Unit = {},
     /** Opens one of a session's dev servers. */
@@ -124,6 +142,8 @@ fun SessionsScreen(
     // state reads better than two headings over nothing.
     val bare = visible.isEmpty() && (searching || needsCount == 0)
 
+    val empty = emptySessionsWording(filter, showArchived, board != null, board?.hidden ?: 0)
+
     Column(modifier.fillMaxSize()) {
         OutlinedTextField(
             value = filter,
@@ -151,17 +171,8 @@ fun SessionsScreen(
 
         if (bare) {
             EmptyState(
-                headline = when {
-                    searching -> "Nothing matches"
-                    showArchived -> "Nothing archived"
-                    board == null -> "Waiting for the bridge…"
-                    else -> "No sessions yet"
-                },
-                detail = if (!searching && board != null && board.hidden > 0) {
-                    "${board.hidden} archived or idle session${if (board.hidden == 1) "" else "s"}."
-                } else {
-                    null
-                },
+                headline = empty.headline,
+                detail = empty.detail,
                 modifier = Modifier.weight(1f),
             )
         } else {
@@ -193,19 +204,137 @@ fun SessionsScreen(
 
                 items(visible, key = { it.sessionId }) { session ->
                     val badge = prBadgeOf(session, prs)
-                    SessionRow(
+                    SwipeableSessionRow(
                         session = session,
-                        asking = session.sessionId in askingSessions,
-                        badge = badge,
-                        ghError = prs?.gh?.error,
-                        onClick = { onOpen(session.sessionId) },
-                        onLongClick = { onOptions(session) },
-                        previewPorts = board?.previewPorts(session.sessionId).orEmpty(),
-                        onPreview = { onPreview(session.sessionId, it) },
-                    )
+                        onPin = onPin,
+                        onArchive = onArchive,
+                        // The list item's own modifier, so a row that moves (a pin
+                        // re-sorts, an archive removes it) slides rather than jumps.
+                        modifier = Modifier.animateItem(),
+                    ) {
+                        SessionRow(
+                            session = session,
+                            asking = session.sessionId in askingSessions,
+                            badge = badge,
+                            ghError = prs?.gh?.error,
+                            onClick = { onOpen(session.sessionId) },
+                            onLongClick = { onOptions(session) },
+                            previewPorts = board?.previewPorts(session.sessionId).orEmpty(),
+                            onPreview = { onPreview(session.sessionId, it) },
+                        )
+                    }
                     HorizontalDivider(color = tgx.outlineSoft, thickness = 1.dp)
                 }
             }
+        }
+    }
+}
+
+/**
+ * A row you can throw to either side: start→end pins, end→start archives.
+ *
+ * The row never *stays* dismissed. [confirmValueChange] runs the action and answers
+ * `false`, so the box springs back; the list then re-sorts or filters from the new
+ * state (a pinned row moves up, an archived one leaves), and a row that would
+ * otherwise sit half-swept-away while the write is in flight is not a state anyone
+ * wants. It also means a failed write leaves the row exactly where it was.
+ */
+@Composable
+private fun SwipeableSessionRow(
+    session: SessionSummary,
+    onPin: (SessionSummary, Boolean) -> Unit,
+    onArchive: (SessionSummary, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    // Read through a State: the dismiss state outlives recompositions, so a captured
+    // `session` would be the one from when the row first appeared, and a second swipe
+    // would "pin" an already-pinned row.
+    val current by rememberUpdatedState(session)
+    val onPinNow by rememberUpdatedState(onPin)
+    val onArchiveNow by rememberUpdatedState(onArchive)
+    val haptics = LocalHapticFeedback.current
+
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            val side = when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> SwipeSide.StartToEnd
+                SwipeToDismissBoxValue.EndToStart -> SwipeSide.EndToStart
+                SwipeToDismissBoxValue.Settled -> null
+            }
+            if (side != null) {
+                val s = current
+                when (swipeActionFor(s, side)) {
+                    SwipeAction.Pin -> onPinNow(s, true)
+                    SwipeAction.Unpin -> onPinNow(s, false)
+                    SwipeAction.Archive -> onArchiveNow(s, true)
+                    SwipeAction.Unarchive -> onArchiveNow(s, false)
+                }
+            }
+            false
+        },
+    )
+
+    // One tick as the drag crosses the point where letting go would act, and none for
+    // the drag back across it — `targetValue` is the box's own idea of that threshold.
+    LaunchedEffect(state) {
+        snapshotFlow { state.targetValue }
+            .drop(1)
+            .collect { if (it != SwipeToDismissBoxValue.Settled) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+    }
+
+    SwipeToDismissBox(
+        state = state,
+        modifier = modifier,
+        backgroundContent = { SwipeBackground(session, state.dismissDirection) },
+        content = { content() },
+    )
+}
+
+/** The colour, icon and word behind a row, on the side the row is being dragged *from*. */
+@Composable
+private fun SwipeBackground(session: SessionSummary, direction: SwipeToDismissBoxValue) {
+    val side = when (direction) {
+        SwipeToDismissBoxValue.StartToEnd -> SwipeSide.StartToEnd
+        SwipeToDismissBoxValue.EndToStart -> SwipeSide.EndToStart
+        // Nothing drawn at rest. The row above it has no fill of its own, so a
+        // coloured background here would show straight through it.
+        SwipeToDismissBoxValue.Settled -> null
+    }
+    val action = side?.let { swipeActionFor(session, it) }
+    val container = when (action) {
+        SwipeAction.Pin, SwipeAction.Unpin -> MaterialTheme.colorScheme.primaryContainer
+        SwipeAction.Archive, SwipeAction.Unarchive -> MaterialTheme.colorScheme.secondaryContainer
+        null -> Color.Transparent
+    }
+    val content = when (action) {
+        SwipeAction.Pin, SwipeAction.Unpin -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    Row(
+        Modifier
+            .fillMaxSize()
+            .background(container)
+            .padding(horizontal = Metrics.ScreenPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (side == SwipeSide.EndToStart) Arrangement.End else Arrangement.Start,
+    ) {
+        if (action != null) {
+            val icon = when (action) {
+                SwipeAction.Pin -> Icons.Filled.Star
+                SwipeAction.Unpin -> Icons.Filled.Star
+                SwipeAction.Archive -> ArchiveIcon
+                SwipeAction.Unarchive -> UnarchiveIcon
+            }
+            // The icon reads on its own for a sighted user and the label is what
+            // TalkBack and a glance at a half-open row both need — both, not either.
+            Icon(icon, contentDescription = null, tint = content)
+            Text(
+                action.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = content,
+                modifier = Modifier.padding(start = 8.dp),
+            )
         }
     }
 }
