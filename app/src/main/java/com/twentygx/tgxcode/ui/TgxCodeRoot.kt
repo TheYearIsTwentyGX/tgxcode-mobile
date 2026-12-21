@@ -65,6 +65,7 @@ import com.twentygx.tgxcode.data.repo.NavCommand
 import com.twentygx.tgxcode.data.repo.appliesIn
 import com.twentygx.tgxcode.data.repo.isRefused
 import com.twentygx.tgxcode.ui.common.ConnectionDot
+import com.twentygx.tgxcode.ui.common.ApkIcons
 import com.twentygx.tgxcode.ui.common.ConnectionBanner
 import com.twentygx.tgxcode.ui.common.connectionNotice
 import com.twentygx.tgxcode.ui.common.PreviewChips
@@ -170,6 +171,9 @@ fun TgxCodeRoot(
     val keptApkIds by vm.phoneInstalls.kept.collectAsStateWithLifecycle()
     val installsNeedYou = remember(installRecords, keptApkIds) {
         PhoneInstallRules.needsAttention(installRecords, keptApkIds.keys)
+    }
+    val apksWaiting = remember(installRecords, keptApkIds) {
+        PhoneInstallRules.apksWaiting(installRecords, keptApkIds.keys)
     }
     val newSession by vm.newSession.collectAsStateWithLifecycle()
     val tasks by vm.repo.tasks.collectAsStateWithLifecycle()
@@ -466,7 +470,13 @@ fun TgxCodeRoot(
                                 IconButton(onClick = { nav.navigate(Installs) { launchSingleTop = true } }) {
                                     BadgedBox(badge = {
                                         if (installsNeedYou) Badge()
-                                    }) { Icon(Icons.Default.Phone, contentDescription = "Phone installs") }
+                                    }) {
+                                        Icon(
+                                            if (apksWaiting) ApkIcons.ApkWaitingIcon else ApkIcons.ApkIcon,
+                                            contentDescription =
+                                                if (apksWaiting) "Phone installs, an APK is waiting" else "Phone installs",
+                                        )
+                                    }
                                 }
                             }
                             if (!onConversation && !onSubagent) {

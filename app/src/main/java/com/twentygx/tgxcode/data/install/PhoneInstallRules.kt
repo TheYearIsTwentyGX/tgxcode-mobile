@@ -84,6 +84,17 @@ object PhoneInstallRules {
             it.state == PhoneInstallState.NEEDS_ACTION || canRetryKept(it, it.id in keptIds)
         }
 
+    /**
+     * Whether a downloaded APK is waiting to be installed: one at Android's Install
+     * prompt, or one kept on the phone whose install has not finished. Picks the Phone
+     * installs shortcut's icon (see `ApkIcons`).
+     */
+    fun apksWaiting(records: List<PhoneInstall>?, keptIds: Set<String>): Boolean =
+        records.orEmpty().any {
+            it.state == PhoneInstallState.NEEDS_ACTION ||
+                (it.id in keptIds && it.state !in PhoneInstallState.FINAL)
+        }
+
     /** What a retry from the kept file does. */
     sealed interface KeptRetry {
         /**
