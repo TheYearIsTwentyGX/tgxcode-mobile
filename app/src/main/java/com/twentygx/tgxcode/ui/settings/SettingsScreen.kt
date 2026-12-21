@@ -60,6 +60,7 @@ fun SettingsScreen(
     onStayConnectedChanged: (Boolean) -> Unit,
     onInstallAppsChanged: (Boolean) -> Unit,
     onThinkingExpandedChanged: (Boolean) -> Unit,
+    onHapticTickChanged: (Boolean) -> Unit = {},
     onGrantInstallPermission: () -> Unit,
     modifier: Modifier = Modifier,
     /** Null until paired: the snippets live on the bridge, so there is nothing to edit before. */
@@ -323,6 +324,22 @@ fun SettingsScreen(
             Switch(checked = state.thinkingExpanded, onCheckedChange = onThinkingExpandedChanged)
         }
 
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Haptic tick while Claude writes", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "A light tick, at most three a second, as new text arrives in the " +
+                        "session you have open.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tgx.textMuted,
+                )
+            }
+            Switch(checked = state.hapticTick, onCheckedChange = onHapticTickChanged)
+        }
+
         TextButton(onClick = onForget, modifier = Modifier.padding(top = 8.dp)) {
             Text("Forget this bridge", color = tgx.red)
         }
@@ -344,6 +361,7 @@ data class SettingsUiState(
     val installApps: Boolean = true,
     val canInstallApps: Boolean = false,
     val thinkingExpanded: Boolean = com.twentygx.tgxcode.data.settings.DEFAULT_THINKING_EXPANDED,
+    val hapticTick: Boolean = false,
 ) {
     /** One of the two Access fields without the other — never saved, never sent. */
     val accessHalfSet: Boolean get() = accessId.isBlank() != accessSecret.isBlank()

@@ -260,6 +260,11 @@ class AppViewModel(
             }
         }
         viewModelScope.launch {
+            container.settings.hapticTick.collect { on ->
+                _settingsUi.value = _settingsUi.value.copy(hapticTick = on)
+            }
+        }
+        viewModelScope.launch {
             container.phoneInstalls.canInstall.collect { can ->
                 _settingsUi.value = _settingsUi.value.copy(canInstallApps = can)
             }
@@ -937,6 +942,10 @@ class AppViewModel(
 
     fun setThinkingExpanded(on: Boolean) = viewModelScope.launch {
         container.settings.setThinkingExpanded(on)
+    }
+
+    fun setHapticTick(on: Boolean) = viewModelScope.launch {
+        container.settings.setHapticTick(on)
     }
 
     /** The phone-installs queue, for the Installs screen. */

@@ -19,7 +19,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.style.TextAlign
@@ -93,7 +97,7 @@ fun EventItem(
         .padding(bottom = 14.dp)
 
     when (event) {
-        is UserEvent -> UserBubble(event, padded, userActions)
+        is UserEvent -> UserBubble(event, padded, userActions, expanded) { onToggleTool(event.id) }
         is AssistantEvent -> {
             val text = event.text.orEmpty()
             MessageActions(
@@ -195,6 +199,9 @@ private fun UserBubble(
     event: UserEvent,
     modifier: Modifier = Modifier,
     actions: UserTurnActions? = null,
+    /** The reader opened a folded prompt. Keyed by event id, in the set tools use. */
+    unfolded: Boolean = false,
+    onToggleFold: () -> Unit = {},
 ) {
     // An origin that is not `human` means an agent sent this, which the prefix says
     // — otherwise the transcript reads as if the user typed it.
@@ -223,7 +230,7 @@ private fun UserBubble(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 // Empty for a message that was only files.
-                if (text.isNotEmpty()) UserText(text)
+                if (text.isNotEmpty()) FoldedPrompt(text, unfolded, onToggleFold)
                 MessageAttachments(
                     images = event.images,
                     files = event.files,
@@ -247,6 +254,52 @@ private fun UserText(text: String) {
         MarkdownText(markdown, keepLineBreaks = true)
     }
 }
+
+/**
+ * [UserText], clipped to about twelve lines with a fade and a Show more toggle when
+ * [shouldFoldPrompt] says it is long. A short prompt is drawn exactly as before.
+ */
+@Composable
+private fun FoldedPrompt(text: String, unfolded: Boolean, onToggle: () -> Unit) {
+    val fold = remember(text) { shouldFoldPrompt(text) }
+    if (!fold) {
+        UserText(text)
+        return
+    }
+    val bubble = tgx.blueCont
+    Column {
+        Box(
+            if (unfolded) Modifier else Modifier
+                .heightIn(max = FOLDED_PROMPT_HEIGHT)
+                .clipToBounds()
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, bubble),
+                            startY = size.height - FADE_HEIGHT.toPx(),
+                            endY = size.height,
+                        ),
+                    )
+                },
+        ) { UserText(text) }
+        Text(
+            if (unfolded) "Show less" else "Show more",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .clickable(
+                    onClickLabel = if (unfolded) "Show less of this message" else "Show the whole message",
+                    onClick = onToggle,
+                )
+                .heightIn(min = Metrics.TouchTarget)
+                .padding(top = 10.dp),
+        )
+    }
+}
+
+private val FOLDED_PROMPT_HEIGHT = 240.dp
+private val FADE_HEIGHT = 48.dp
 
 private val Arrangement_End = androidx.compose.foundation.layout.Arrangement.End
 

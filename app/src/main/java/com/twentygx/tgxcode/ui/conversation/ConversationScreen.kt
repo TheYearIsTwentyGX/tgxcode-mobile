@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -35,7 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.twentygx.tgxcode.data.model.ImageAnchor
 import com.twentygx.tgxcode.data.model.PermissionRequestBody
@@ -112,6 +117,8 @@ fun ConversationScreen(
     /** The session's dev servers that answer as HTTP, for the header. */
     previewPorts: List<Int> = emptyList(),
     onPreview: (Int) -> Unit = {},
+    /** "Haptic tick while Claude writes": a light tick as new text or events arrive. */
+    hapticTick: Boolean = false,
 ) {
     if (conversation == null) {
         // A just-created session is not readable until Claude Code has written its
@@ -327,6 +334,53 @@ fun ConversationScreen(
         jumpTo = null
     }
 
+    // Quote in reply: append to the draft, then put the caret in the composer.
+    val currentDraft by rememberUpdatedState(draft)
+    val composerFocus = remember { FocusRequester() }
+    var focusComposer by remember { mutableStateOf(0) }
+    val quoteInReply = remember<(String) -> Unit> {
+        { message ->
+            onDraftChanged(quoteIntoDraft(currentDraft, message))
+            focusComposer++
+        }
+    }
+    LaunchedEffect(focusComposer) {
+        if (focusComposer == 0) return@LaunchedEffect
+        // The field is composed already; this only waits for the draft to land in it.
+        try {
+            composerFocus.requestFocus()
+        } catch (_: IllegalStateException) {
+            // Not attached (the screen is going away): nothing to focus.
+        }
+    }
+
+    // Announce a change of state to TalkBack, never the state a session opened in.
+    val view = LocalView.current
+    val status = StatusSnapshot(
+        working = conversation.runner?.isWorking == true,
+        askKey = conversation.ask?.requestId
+            ?: conversation.sudoAsk?.id
+            ?: conversation.secretAsk?.id,
+    )
+    var lastStatus by remember(conversation.sessionId) { mutableStateOf<StatusSnapshot?>(null) }
+    LaunchedEffect(status) {
+        statusAnnouncement(lastStatus, status)?.let { view.announceForAccessibility(it) }
+        lastStatus = status
+    }
+
+    // Light ticks as Claude writes, if asked for. The first mark is the session as it
+    // opened, so what was already there never ticks.
+    val haptics = LocalHapticFeedback.current
+    val ticks = remember(conversation.sessionId) { TickLimiter() }
+    var lastMark by remember(conversation.sessionId) { mutableStateOf<TranscriptMark?>(null) }
+    val mark = transcriptMark(conversation.events)
+    LaunchedEffect(mark, hapticTick) {
+        if (hapticTick && transcriptAdvanced(lastMark, mark) && ticks.tryTick(System.currentTimeMillis())) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        lastMark = mark
+    }
+
     Column(modifier.fillMaxSize()) {
         // The project's colour, as a rule under the top bar — enough to know which
         // checkout this is at a glance, and nothing at all when it has none.
@@ -380,22 +434,24 @@ fun ConversationScreen(
                     contentType = { conversation.events[it]::class.simpleName },
                 ) { index ->
                     val event = conversation.events[index]
-                    EventItem(
-                        event = event,
-                        expanded = event.id in expandedTools,
-                        thinkingExpanded = thinkingExpanded,
-                        onToggleTool = onToggleTool,
-                        suggestions = suggestionActions?.let {
-                            SuggestionSlot(
-                                sessionId = conversation.sessionId,
-                                decisions = conversation.suggestions,
-                                acting = acting,
-                                actions = it,
-                            )
-                        },
-                        userActions = userActions,
-                        onOpenAgent = onOpenAgent,
-                    )
+                    CompositionLocalProvider(LocalQuoteInReply provides quoteInReply) {
+                        EventItem(
+                            event = event,
+                            expanded = event.id in expandedTools,
+                            thinkingExpanded = thinkingExpanded,
+                            onToggleTool = onToggleTool,
+                            suggestions = suggestionActions?.let {
+                                SuggestionSlot(
+                                    sessionId = conversation.sessionId,
+                                    decisions = conversation.suggestions,
+                                    acting = acting,
+                                    actions = it,
+                                )
+                            },
+                            userActions = userActions,
+                            onOpenAgent = onOpenAgent,
+                        )
+                    }
                 }
             }
 
@@ -447,6 +503,7 @@ fun ConversationScreen(
             onStop = onStop,
             modifier = Modifier.imePadding().navigationBarsPadding(),
             controls = controls.copy(onOpenQueue = { queueOpen = true }),
+            focusRequester = composerFocus,
         )
     }
 

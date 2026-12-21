@@ -17,6 +17,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -210,6 +211,8 @@ fun Composer(
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
     controls: ComposerControls = ComposerControls(),
+    /** Lets the screen put the caret in the box, as Quote in reply does. */
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     // The box keeps its own selection, so a `cursor` snippet lands at the caret; the
     // text itself still belongs to the ViewModel and is synced back in when it moves
@@ -407,7 +410,8 @@ fun Composer(
                 },
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = Metrics.TouchTarget, max = 200.dp),
+                    .heightIn(min = Metrics.TouchTarget, max = 200.dp)
+                    .let { if (focusRequester != null) it.focusRequester(focusRequester) else it },
                 placeholder = { Text(if (controls.branchBanner != null) "Edited message" else "Message") },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.Lg),
                 textStyle = MaterialTheme.typography.bodyMedium,

@@ -55,6 +55,7 @@ class SettingsStore(private val context: Context) {
          * screen's choice, and a phone reads a transcript differently.
          */
         val THINKING_EXPANDED = booleanPreferencesKey("thinking_expanded")
+        val HAPTIC_TICK = booleanPreferencesKey("haptic_tick")
         /** The newest requested notification shown, epoch millis: the catch-up's watermark. */
         val REQUESTED_SEEN_AT = longPreferencesKey("requested_seen_at")
     }
@@ -68,6 +69,13 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setThinkingExpanded(on: Boolean) {
         context.dataStore.edit { it[Keys.THINKING_EXPANDED] = on }
+    }
+
+    /** Off by default: a tick as Claude writes is something to opt into. */
+    val hapticTick: Flow<Boolean> = context.dataStore.data.map { it[Keys.HAPTIC_TICK] ?: false }
+
+    suspend fun setHapticTick(on: Boolean) {
+        context.dataStore.edit { it[Keys.HAPTIC_TICK] = on }
     }
 
     val config: Flow<BridgeConfig?> = context.dataStore.data.map { prefs ->
