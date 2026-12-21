@@ -847,6 +847,19 @@ fun TgxCodeRoot(
                     }
                     composable<Settings> {
                         val background by vm.background.status.collectAsStateWithLifecycle()
+                        val sudoSection: @Composable () -> Unit = {
+                            val sudoLink by vm.sudoLink.collectAsStateWithLifecycle()
+                            val sudoLinking by vm.sudoLinking.collectAsStateWithLifecycle()
+                            val allowRemote by vm.status.sudoAllowRemote.collectAsStateWithLifecycle()
+                            com.twentygx.tgxcode.ui.settings.SudoLinkSection(
+                                state = sudoLink,
+                                ui = sudoLinking,
+                                allowRemote = allowRemote,
+                                onLink = vm::linkSudo,
+                                onForget = vm::forgetSudo,
+                                onRefresh = vm::refreshSudo,
+                            )
+                        }
                         SettingsScreen(
                             state = settingsUi,
                             onPasteChanged = vm::onPaste,
@@ -870,6 +883,7 @@ fun TgxCodeRoot(
                             now = now,
                             onBackgroundFix = onBackgroundFix,
                             onAppDetails = { BackgroundIntents.openAppDetails(context) },
+                            sudo = sudoSection.takeIf { !connection.isRefused && connection != ConnState.Unconfigured },
                         )
                     }
                     composable<Installs> {

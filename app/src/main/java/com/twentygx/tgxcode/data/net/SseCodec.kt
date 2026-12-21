@@ -17,6 +17,7 @@ import com.twentygx.tgxcode.data.model.RunnerStatus
 import com.twentygx.tgxcode.data.model.StreamEvent
 import com.twentygx.tgxcode.data.model.SecretAsk
 import com.twentygx.tgxcode.data.model.SudoAsk
+import com.twentygx.tgxcode.data.model.SudoVault
 import kotlinx.serialization.serializer
 
 /**
@@ -50,6 +51,8 @@ object SseCodec {
             StreamEvent.PermissionRequested(AppJson.decodeFromString(serializer<Ask>(), data))
         "sudo-ask" ->
             StreamEvent.SudoAsked(AppJson.decodeFromString(serializer<SudoAsk>(), data))
+        "sudo-devices" ->
+            StreamEvent.SudoDevicesChanged(AppJson.decodeFromString(serializer<SudoVault>(), data))
         "secret-ask" ->
             StreamEvent.SecretAsked(AppJson.decodeFromString(serializer<SecretAsk>(), data))
         "prs-changed" ->

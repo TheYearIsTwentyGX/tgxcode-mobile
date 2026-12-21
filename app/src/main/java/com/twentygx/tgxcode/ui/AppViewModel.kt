@@ -51,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
+import com.twentygx.tgxcode.ui.settings.SudoLinkUi
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -109,7 +110,7 @@ class AppViewModel(
     private var nextStagedId = 0L
 
     /** Answering asks, shared with the bubble so both go one way. */
-    val asks = com.twentygx.tgxcode.ui.conversation.AskAnswers(repo, viewModelScope)
+    val asks = com.twentygx.tgxcode.ui.conversation.AskAnswers(repo, container.sudoDevices, viewModelScope)
     val answering: StateFlow<Set<String>> get() = asks.answering
     val sudoAnswering: StateFlow<Set<String>> get() = asks.sudoAnswering
     val secretAnswering: StateFlow<Set<String>> get() = asks.secretAnswering
@@ -728,8 +729,6 @@ class AppViewModel(
 
     fun answerFromBoard(ask: Ask, decision: String) = asks.answerFromBoard(ask, decision)
 
-    fun answerSudo(ask: SudoAsk, password: String) = asks.answerSudo(ask, password)
-
     fun denySudo(ask: SudoAsk) = asks.denySudo(ask)
 
     fun answerSecret(ask: SecretAsk, value: String) = asks.answerSecret(ask, value)
@@ -975,8 +974,40 @@ class AppViewModel(
 
     fun forget() = viewModelScope.launch {
         onStop()
+        // The sudo device key belongs to this bridge; it goes with it.
+        container.sudoDevices.forgetLocally()
         container.settings.forget()
     }
+
+    // ------------------------------------------------------------------ sudo
+
+    /** This phone's sudo link, for Settings › Sudo. Never the key. */
+    val sudoLink get() = container.sudoDevices.state
+
+    private val _sudoLinking = MutableStateFlow(SudoLinkUi())
+    val sudoLinking: StateFlow<SudoLinkUi> = _sudoLinking.asStateFlow()
+
+    /** Redeem a code from the computer's Settings › Sudo › Link a phone…. */
+    fun linkSudo(code: String, label: String) = viewModelScope.launch {
+        _sudoLinking.value = SudoLinkUi(busy = true)
+        _sudoLinking.value = when (val r = container.sudoDevices.claim(code, label)) {
+            is com.twentygx.tgxcode.data.sudo.SudoClaimResult.Linked ->
+                SudoLinkUi(note = "Linked as “${r.link.label}”. This phone can now approve sudo.", ok = true)
+            is com.twentygx.tgxcode.data.sudo.SudoClaimResult.Refused ->
+                SudoLinkUi(note = sentence(r.message), ok = false)
+        }
+    }
+
+    /** Forget on this phone, and tell the computer. */
+    fun forgetSudo() = viewModelScope.launch {
+        _sudoLinking.value = SudoLinkUi(busy = true)
+        _sudoLinking.value = SudoLinkUi(note = sentence(container.sudoDevices.forget()), ok = true)
+    }
+
+    /** The bridge's lower-case errors as a sentence. */
+    private fun sentence(text: String) = text.trim().replaceFirstChar { it.uppercase() }.trimEnd('.') + "."
+
+    fun refreshSudo() = viewModelScope.launch { container.sudoDevices.refresh() }
 
     // ------------------------------------------------------------ new session
 

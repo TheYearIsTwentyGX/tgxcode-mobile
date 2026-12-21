@@ -53,7 +53,7 @@ class BubbleViewModel(private val container: AppContainer) : ViewModel() {
     val status = container.status
     private val api = container.api
 
-    val asks = AskAnswers(repo, viewModelScope)
+    val asks = AskAnswers(repo, container.sudoDevices, viewModelScope)
 
     private val _feed = MutableStateFlow<List<NotificationRow>>(emptyList())
     val feed: StateFlow<List<NotificationRow>> = _feed.asStateFlow()

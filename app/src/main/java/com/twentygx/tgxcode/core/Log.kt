@@ -16,7 +16,7 @@ object Tgx {
     /**
      * Every line, as it is logged, for a test to read. `android.util.Log` is a stub on
      * the JVM, so without this a test cannot see what would have reached logcat — which
-     * is how `SudoLoggingTest` proves a password never does.
+     * is how `SecretLoggingTest` and `SudoDeviceTest` prove a secret or a sudo device key never does.
      */
     @VisibleForTesting
     @Volatile

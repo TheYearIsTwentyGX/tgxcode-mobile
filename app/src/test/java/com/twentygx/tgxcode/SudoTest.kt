@@ -8,13 +8,18 @@ import com.twentygx.tgxcode.data.model.RunnerStatus
 import com.twentygx.tgxcode.data.model.SessionSummary
 import com.twentygx.tgxcode.data.model.StreamEvent
 import com.twentygx.tgxcode.data.model.SudoAsk
-import com.twentygx.tgxcode.data.model.SudoCardMode
 import com.twentygx.tgxcode.data.model.SudoOutcome
-import com.twentygx.tgxcode.data.model.sudoCardMode
 import com.twentygx.tgxcode.data.net.SseCodec
 import com.twentygx.tgxcode.data.repo.Conversation
 import com.twentygx.tgxcode.data.repo.withSudoFrom
-import com.twentygx.tgxcode.ui.conversation.SudoPassword
+import com.twentygx.tgxcode.data.model.SudoDeviceInfo
+import com.twentygx.tgxcode.data.model.SudoVault
+import com.twentygx.tgxcode.data.sudo.SUDO_LINK_REMOVED
+import com.twentygx.tgxcode.data.sudo.SudoCardState
+import com.twentygx.tgxcode.data.sudo.SudoLinkInfo
+import com.twentygx.tgxcode.data.sudo.SudoLinkState
+import com.twentygx.tgxcode.data.sudo.explanation
+import com.twentygx.tgxcode.data.sudo.sudoCardState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -24,7 +29,8 @@ import org.junit.Test
 
 /**
  * The sudo ask, against `docs/api.md` §*Approving sudo*: the payloads as the bridge
- * sends them, which card it draws, and the password's short life in the card.
+ * sends them, and which card a phone draws: hold to approve only when it is linked and
+ * phone approval is on, and otherwise why not — never a password field.
  */
 class SudoTest {
 
@@ -37,7 +43,8 @@ class SudoTest {
           "cwd": "/home/me/project", "user": "root", "group": null, "chdir": null,
           "mode": "run", "runsShell": true,
           "context": "sudo -A ls -la '/root/a b' && make install",
-          "attempt": 2, "askedAt": 1793220157720, "remoteAnswer": false }
+          "attempt": 2, "askedAt": 1793220157720,
+          "remoteAnswer": false, "remoteApprove": true, "saved": true, "savedFailed": false }
     """.trimIndent()
 
     // ---------------------------------------------------------------- parsing
@@ -55,6 +62,9 @@ class SudoTest {
         assertEquals(2, ask.attempt)
         assertEquals(1793220157720, ask.askedAt)
         assertFalse(ask.remoteAnswer)
+        assertTrue(ask.remoteApprove)
+        assertTrue(ask.saved)
+        assertFalse(ask.savedFailed)
         // The Bash command says more than the sudo line, so it is shown.
         assertEquals("sudo -A ls -la '/root/a b' && make install", ask.wholeCommand)
     }
@@ -86,7 +96,7 @@ class SudoTest {
         assertEquals("x", done.id)
         assertEquals("s1", done.sessionId)
         assertEquals("sudo — Withdrawn — the Bash call timed out.", SudoOutcome.word(done.outcome, done.reason))
-        assertEquals("sudo — Password sent.", SudoOutcome.word("approved"))
+        assertEquals("sudo — Approved.", SudoOutcome.word("approved"))
         assertEquals("sudo — Denied.", SudoOutcome.word("denied"))
     }
 
@@ -114,7 +124,7 @@ class SudoTest {
         assertEquals(AskKind.Sudo, sudoCard.ask?.askKind)
         assertEquals("sudo -A ls -la '/root/a b'", sudoCard.ask?.sudo?.sudoLine)
         assertTrue(sudoCard.ask?.sudo?.runsShell == true)
-        assertEquals("Wants your password for sudo ls -la '/root/a b'", sudoCard.why)
+        assertEquals("Wants approval for sudo ls -la '/root/a b'", sudoCard.why)
 
         // A tool ask is untouched.
         val toolCard = board.sessions[1]
@@ -129,64 +139,103 @@ class SudoTest {
         assertNull(AppJson.decodeFromString<Prefs>("""{}""").sudo)
     }
 
-    // -------------------------------------------------------------- the card's mode
+    @Test
+    fun `sudo-devices decodes the device list and never anything secret`() {
+        val event = SseCodec.decode(
+            "sudo-devices",
+            """{"saved":true,"devices":[{"id":"kAh4p4rMoMDH","kind":"window","label":"Desktop app",
+                "createdAt":1797786366401,"lastUsedAt":null,"refusedKeys":0,"lockedUntil":null},
+              {"id":"Xq0Tn3c9mZ2L","kind":"phone","label":"Pixel 8","createdAt":1797786380112,
+                "lastUsedAt":null,"refusedKeys":2,"lockedUntil":1797786999999}],
+              "linkPending":{"expiresAt":1797786400000}}""",
+        ) as StreamEvent.SudoDevicesChanged
+        assertTrue(event.vault.saved)
+        assertEquals(listOf("kAh4p4rMoMDH", "Xq0Tn3c9mZ2L"), event.vault.devices.map { it.id })
+        assertEquals(1797786999999, event.vault.devices[1].lockedUntil)
+        assertEquals(1797786400000, event.vault.linkPending?.expiresAt)
+    }
+
+    // -------------------------------------------------------------- the card's state
+
+    private val linked = SudoLinkState(
+        link = SudoLinkInfo("Xq0Tn3c9mZ2L", "Pixel 8", "https://tgxcode.example", 1),
+        vault = SudoVault(saved = true, devices = listOf(SudoDeviceInfo("Xq0Tn3c9mZ2L", "phone"))),
+    )
+    private val approvable = SudoAsk(id = "a", remoteApprove = true, saved = true)
 
     @Test
-    fun `remote with allowRemote off is read-only`() {
-        val ask = SudoAsk(id = "a", remoteAnswer = false)
-        assertEquals(SudoCardMode.ReadOnly, sudoCardMode(ask, remote = true, allowRemote = false))
-        assertEquals(SudoCardMode.ReadOnly, sudoCardMode(ask, remote = true, allowRemote = null))
+    fun `linked, saved and phone approval on means hold to approve`() {
+        assertEquals(SudoCardState.Approve, sudoCardState(approvable, remote = true, allowRemote = true, link = linked))
+        assertNull(SudoCardState.Approve.explanation())
     }
 
     @Test
-    fun `remote with allowRemote on takes the password`() {
-        val ask = SudoAsk(id = "a", remoteAnswer = false)
-        assertEquals(SudoCardMode.Approve, sudoCardMode(ask, remote = true, allowRemote = true))
+    fun `phone approval off is read-only, and the latest pref outranks the ask`() {
+        assertEquals(SudoCardState.PhoneApprovalOff, sudoCardState(approvable, true, allowRemote = false, link = linked))
+        // No prefs read yet: the ask's own remoteApprove says.
+        assertEquals(
+            SudoCardState.PhoneApprovalOff,
+            sudoCardState(approvable.copy(remoteApprove = false), true, allowRemote = null, link = linked),
+        )
+        assertEquals(SudoCardState.Approve, sudoCardState(approvable, true, allowRemote = null, link = linked))
+        // Health not read yet counts as remote; a local caller needs no switch.
+        assertEquals(SudoCardState.PhoneApprovalOff, sudoCardState(approvable, null, false, linked))
+        assertEquals(SudoCardState.Approve, sudoCardState(approvable, false, false, linked))
+        assertTrue("Approve at the computer" in SudoCardState.PhoneApprovalOff.explanation()!!)
     }
 
     @Test
-    fun `the pref outranks the ask's own remoteAnswer, which it falls back to`() {
-        // The switch turned off after the ask was sent: the latest prefs win.
-        assertEquals(SudoCardMode.ReadOnly, sudoCardMode(SudoAsk(id = "a", remoteAnswer = true), true, false))
-        // No prefs read yet: the ask says.
-        assertEquals(SudoCardMode.Approve, sudoCardMode(SudoAsk(id = "a", remoteAnswer = true), true, null))
+    fun `not linked says how to link, from the computer`() {
+        val state = sudoCardState(approvable, true, true, SudoLinkState())
+        assertEquals(SudoCardState.NotLinked(), state)
+        val said = state.explanation()!!
+        assertTrue(said, "Link a phone" in said && "Show a code" in said && "Settings › Sudo here" in said)
     }
 
     @Test
-    fun `a local caller always may, and health not read yet counts as remote`() {
-        assertEquals(SudoCardMode.Approve, sudoCardMode(SudoAsk(id = "a"), remote = false, allowRemote = false))
-        assertEquals(SudoCardMode.ReadOnly, sudoCardMode(SudoAsk(id = "a"), remote = null, allowRemote = false))
-    }
-
-    // -------------------------------------------------------------- the password
-
-    @Test
-    fun `submitting clears the field before the send sees it`() {
-        val field = SudoPassword()
-        field.text = "hunter2"
-        var sent: String? = null
-        var fieldDuringSend: String? = null
-        assertTrue(field.submit { sent = it; fieldDuringSend = field.text })
-        assertEquals("hunter2", sent)
-        assertEquals("", fieldDuringSend)
-        assertEquals("", field.text)
+    fun `a key the bridge refused says it was removed`() {
+        val state = sudoCardState(approvable, true, true, SudoLinkState(dropped = SUDO_LINK_REMOVED))
+        assertEquals(SudoCardState.NotLinked(removed = SUDO_LINK_REMOVED), state)
+        assertTrue(state.explanation()!!.startsWith("Linked phone removed — link again from the computer"))
     }
 
     @Test
-    fun `an empty field sends nothing`() {
-        val field = SudoPassword()
-        var called = false
-        assertFalse(field.submit { called = true })
-        assertFalse(called)
+    fun `a link made on another bridge is not this one's`() {
+        val other = SudoLinkState(otherBridge = linked.link)
+        assertEquals(SudoCardState.NotLinked(otherBridge = true), sudoCardState(approvable, true, true, other))
     }
 
     @Test
-    fun `clear empties it, and toString never shows it`() {
-        val field = SudoPassword()
-        field.text = "hunter2"
-        assertFalse("hunter2" in field.toString())
-        field.clear()
-        assertEquals("", field.text)
+    fun `a saved password that sudo refused explains itself, whatever else holds`() {
+        val failed = approvable.copy(savedFailed = true, attempt = 2)
+        assertEquals(SudoCardState.SavedFailed, sudoCardState(failed, true, true, linked))
+        assertEquals(SudoCardState.SavedFailed, sudoCardState(failed, true, false, SudoLinkState()))
+        val said = SudoCardState.SavedFailed.explanation()!!
+        assertTrue(said, "not accepted and has been removed" in said && "Type it at the computer" in said)
+    }
+
+    @Test
+    fun `nothing saved on the computer means nothing to approve with`() {
+        val empty = linked.copy(vault = SudoVault(saved = false))
+        assertEquals(SudoCardState.NothingSaved, sudoCardState(approvable, true, true, empty))
+        // Before any device list is read, the ask's own `saved` decides.
+        assertEquals(
+            SudoCardState.NothingSaved,
+            sudoCardState(approvable.copy(saved = false), true, true, linked.copy(vault = null)),
+        )
+    }
+
+    @Test
+    fun `no state offers a password field`() {
+        // The card has no field at all; every state but Approve is Deny-only, and says what to do.
+        for (state in listOf(
+            SudoCardState.SavedFailed, SudoCardState.PhoneApprovalOff, SudoCardState.NothingSaved,
+            SudoCardState.NotLinked(), SudoCardState.NotLinked(SUDO_LINK_REMOVED),
+        )) {
+            val said = state.explanation()!!
+            assertTrue(said, "computer" in said)
+            assertFalse(said, "type your password" in said.lowercase() && "here" in said)
+        }
     }
 
     // ------------------------------------------------------- the card comes down
