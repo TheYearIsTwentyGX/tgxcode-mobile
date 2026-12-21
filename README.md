@@ -83,10 +83,17 @@ client should store the token and send `Authorization: Bearer`. Pairing is there
 just "get the token onto the device", and the friendliest way is to paste the whole
 pairing link the desktop already generates.
 
-Three ways in, all landing on the Settings form so the origin is visible before it is
+Four ways in, all landing on the Settings form so the origin is visible before it is
 trusted:
 
 - **Paste** the link into the first field.
+- **Scan** the desktop's QR code (Settings › Connect a phone › Show QR) with **Scan QR
+  code**, on the Settings form and on the "not paired" screen. It is Google's code scanner
+  (`play-services-code-scanner`): Play Services' own screen does the camera work, so the app
+  asks for no CAMERA permission and bundles no model. The text goes through
+  `PairingInput.parseScanned` — the paste parser, but a code with no `token` is refused, since
+  a camera sees every QR code in the room. A phone without Play Services gets an error and
+  can still paste.
 - **Share** it from the phone's browser (`ACTION_SEND`) — the path that works on every
   Android version today.
 - An **App Link** on `/pair`, one exact host per origin, which lies dormant until the

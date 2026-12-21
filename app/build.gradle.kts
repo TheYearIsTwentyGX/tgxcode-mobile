@@ -99,6 +99,8 @@ dependencies {
     implementation(libs.compose.material.icons.core)
     debugImplementation(libs.compose.ui.tooling)
 
+    implementation(libs.play.services.code.scanner)
+
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
     debugImplementation(libs.okhttp.logging)

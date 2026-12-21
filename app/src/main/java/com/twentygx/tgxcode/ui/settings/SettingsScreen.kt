@@ -68,6 +68,9 @@ fun SettingsScreen(
     onNotifyModeChanged: (NotifyMode) -> Unit = {},
     onGrantInstallPermission: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A QR code's text, to go through the same parser as a pasted link. */
+    onScanned: (String) -> Unit = {},
+    onScanFailed: (String) -> Unit = {},
     /** Null until paired: the snippets live on the bridge, so there is nothing to edit before. */
     onOpenSnippets: (() -> Unit)? = null,
     /** Null until paired, for the same reason: the queue is the bridge's. */
@@ -113,7 +116,8 @@ fun SettingsScreen(
         ) {
             Text(
                 "On the desktop, press the phone button in the top bar. Paste the whole " +
-                    "link here — the address and the token are both in it.",
+                    "link here — the address and the token are both in it — or scan " +
+                    "the QR code from Show QR.",
                 style = MaterialTheme.typography.bodySmall,
                 color = tgx.textMuted,
             )
@@ -124,6 +128,10 @@ fun SettingsScreen(
                 placeholder = { Text("https://…/pair?token=…") },
                 textStyle = MaterialTheme.typography.bodyMedium,
             )
+            QrScanButton(onScanned = onScanned, onFailed = onScanFailed)
+            state.scanError?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
 
             state.note?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = tgx.yellow)
@@ -377,6 +385,8 @@ data class SettingsUiState(
     val accessId: String = "",
     val accessSecret: String = "",
     val note: String? = null,
+    /** The last scan that did not give a pairing link; cleared by the next paste or scan. */
+    val scanError: String? = null,
     val testing: Boolean = false,
     val probe: ProbeResult? = null,
     val stayConnected: Boolean = false,
@@ -441,15 +451,39 @@ fun AccessDeniedScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier
  * exactly right.
  */
 @Composable
-fun NotPairedScreen(onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
+fun NotPairedScreen(
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** True when the scan was a pairing link and the form now holds it. */
+    onScanned: (String) -> Boolean = { false },
+    onScanFailed: (String) -> Unit = {},
+    scanError: String? = null,
+) {
     Column(modifier.fillMaxSize()) {
         EmptyState(
             headline = "This device is not paired",
             detail = "The bridge is reachable — it is refusing these requests because " +
                 "this device has no token yet.\n\nOn the desktop, press the phone " +
-                "button in the top bar for a pairing link, and paste it here.",
+                "button in the top bar for a pairing link, and paste it here — or scan the " +
+                "QR code under Settings › Connect a phone › Show QR.",
             modifier = Modifier.weight(1f),
         )
+        // Here, not only in Settings, because this is where an unpaired phone lands. A
+        // good scan fills the Settings form and goes there to be confirmed; a bad one
+        // stays put, with the reason under the button.
+        QrScanButton(
+            onScanned = { if (onScanned(it)) onOpenSettings() },
+            onFailed = onScanFailed,
+            modifier = Modifier.padding(horizontal = Metrics.ScreenPadding),
+        )
+        scanError?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = Metrics.ScreenPadding, vertical = 4.dp),
+            )
+        }
         Button(
             onClick = onOpenSettings,
             shape = Pill,

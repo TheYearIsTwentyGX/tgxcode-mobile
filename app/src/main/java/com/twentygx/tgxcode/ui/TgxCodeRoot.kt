@@ -574,7 +574,12 @@ fun TgxCodeRoot(
                 // A gate, not a destination: with no token every tab leads somewhere
                 // that cannot load, so there are no tabs.
                 if (connection == ConnState.NotPaired && !onSettings) {
-                    NotPairedScreen(onOpenSettings = { nav.navigate(Settings) })
+                    NotPairedScreen(
+                        onOpenSettings = { nav.navigate(Settings) },
+                        onScanned = vm::onScanned,
+                        onScanFailed = vm::onScanFailed,
+                        scanError = settingsUi.scanError,
+                    )
                     return@Box
                 }
                 if (connection == ConnState.AccessDenied && !onSettings) {
@@ -932,6 +937,8 @@ fun TgxCodeRoot(
                         SettingsScreen(
                             state = settingsUi,
                             onPasteChanged = vm::onPaste,
+                            onScanned = { vm.onScanned(it) },
+                            onScanFailed = vm::onScanFailed,
                             onOriginChanged = vm::onOrigin,
                             onTokenChanged = vm::onToken,
                             onAccessIdChanged = vm::onAccessId,

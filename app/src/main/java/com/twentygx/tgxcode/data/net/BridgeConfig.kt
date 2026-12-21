@@ -127,6 +127,17 @@ object PairingInput {
     }
 
     /**
+     * What a scanned QR code says, or null when it is not a pairing link.
+     *
+     * The same [parse] as a pasted link, plus the one thing a scan must insist on:
+     * a token. [parse] is deliberately forgiving — a bare `tgxcode.com` is a valid
+     * thing to type — but a camera sees every QR code in the room, a restaurant menu
+     * or a Wi-Fi sticker included, and `https://example.com/menu` must not quietly
+     * become the bridge address. A pairing link always carries `?token=`.
+     */
+    fun parseScanned(raw: String): Parsed? = parse(raw)?.takeIf { it.token != null }
+
+    /**
      * The Access fields never come from a pairing link — the desktop does not know
      * them — so they are passed separately and default to off.
      */

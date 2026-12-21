@@ -924,7 +924,30 @@ class AppViewModel(
             origin = parsed?.origin ?: _settingsUi.value.origin,
             token = parsed?.token ?: _settingsUi.value.token,
             note = parsed?.note,
+            scanError = null,
         )
+    }
+
+    /**
+     * A QR code the scanner read. A pairing link goes where a pasted one does — into
+     * the form, to be confirmed with Test and Save, never applied here — and anything
+     * else leaves every field as it was and says so. True when it was accepted.
+     */
+    fun onScanned(raw: String): Boolean {
+        if (PairingInput.parseScanned(raw) == null) {
+            _settingsUi.value = _settingsUi.value.copy(
+                scanError = "That QR code is not a TGXCode pairing link. On the desktop, " +
+                    "open Settings › Connect a phone › Show QR.",
+            )
+            return false
+        }
+        onPaste(raw)
+        return true
+    }
+
+    /** The scanner itself failed to open (Play Services missing, module still downloading). */
+    fun onScanFailed(message: String) {
+        _settingsUi.value = _settingsUi.value.copy(scanError = message)
     }
 
     fun onOrigin(text: String) { _settingsUi.value = _settingsUi.value.copy(origin = text) }
