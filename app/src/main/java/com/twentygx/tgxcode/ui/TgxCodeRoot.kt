@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.CheckCircle
@@ -98,6 +99,7 @@ import com.twentygx.tgxcode.ui.tasks.TasksScreen
 import com.twentygx.tgxcode.ui.settings.AccessDeniedScreen
 import com.twentygx.tgxcode.ui.settings.NotPairedScreen
 import com.twentygx.tgxcode.ui.settings.SettingsScreen
+import com.twentygx.tgxcode.data.install.PhoneInstallRules
 import com.twentygx.tgxcode.ui.installs.InstallsScreen
 import com.twentygx.tgxcode.ui.schedules.SchedulesScreen
 import com.twentygx.tgxcode.ui.snippets.SnippetsScreen
@@ -162,6 +164,12 @@ fun TgxCodeRoot(
     val projectsFromPhone by vm.status.projectsFromPhone.collectAsStateWithLifecycle()
     val turnEndArmed by vm.turnEndArmed.collectAsStateWithLifecycle()
     val settingsUi by vm.settingsUi.collectAsStateWithLifecycle()
+    // For the dot on the Phone installs shortcut.
+    val installRecords by vm.phoneInstalls.records.collectAsStateWithLifecycle()
+    val keptApkIds by vm.phoneInstalls.kept.collectAsStateWithLifecycle()
+    val installsNeedYou = remember(installRecords, keptApkIds) {
+        PhoneInstallRules.needsAttention(installRecords, keptApkIds.keys)
+    }
     val newSession by vm.newSession.collectAsStateWithLifecycle()
     val tasks by vm.repo.tasks.collectAsStateWithLifecycle()
     val taskFilter by vm.repo.taskFilter.collectAsStateWithLifecycle()
@@ -450,6 +458,15 @@ fun TgxCodeRoot(
                             if (onTasks) {
                                 IconButton(onClick = { nav.navigate(Schedules) }) {
                                     Icon(Icons.Default.DateRange, contentDescription = "Schedules")
+                                }
+                            }
+                            // On the main screens only; the pushed ones need the room, and
+                            // Settings and the conversation already have their own way in.
+                            if (showTabs && connection != ConnState.Unconfigured) {
+                                IconButton(onClick = { nav.navigate(Installs) { launchSingleTop = true } }) {
+                                    BadgedBox(badge = {
+                                        if (installsNeedYou) Badge()
+                                    }) { Icon(Icons.Default.Phone, contentDescription = "Phone installs") }
                                 }
                             }
                             if (!onConversation && !onSubagent) {
@@ -884,11 +901,13 @@ fun TgxCodeRoot(
                             onBackgroundFix = onBackgroundFix,
                             onAppDetails = { BackgroundIntents.openAppDetails(context) },
                             sudo = sudoSection.takeIf { !connection.isRefused && connection != ConnState.Unconfigured },
+                            connection = connection,
                         )
                     }
                     composable<Installs> {
                         val installs by vm.phoneInstalls.records.collectAsStateWithLifecycle()
                         val retrying by vm.retryingInstalls.collectAsStateWithLifecycle()
+                        val keptApks by vm.phoneInstalls.kept.collectAsStateWithLifecycle()
                         val background by vm.background.status.collectAsStateWithLifecycle()
                         LaunchedEffect(Unit) { vm.refreshInstalls() }
                         InstallsScreen(
@@ -896,6 +915,9 @@ fun TgxCodeRoot(
                             now = now,
                             retrying = retrying,
                             onRetry = vm::retryInstall,
+                            kept = keptApks,
+                            onRetryKept = vm::retryInstallFromPhone,
+                            onDiscardKept = vm::discardKeptInstall,
                             batteryExempt = background.batteryExempt,
                             onAllowBattery = { BackgroundIntents.openBatteryExemption(context) },
                             onAppDetails = { BackgroundIntents.openAppDetails(context) },

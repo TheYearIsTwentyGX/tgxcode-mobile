@@ -222,7 +222,7 @@ object InstallNotifications {
     }
 
     @SuppressLint("MissingPermission")
-    fun showFailed(context: Context, installId: String, app: String, message: String) {
+    fun showFailed(context: Context, installId: String, app: String, message: String, retryable: Boolean = false) {
         val manager = context.getSystemService<NotificationManager>() ?: return
         manager.notify(
             idFor(installId),
@@ -234,9 +234,24 @@ object InstallNotifications {
                 .setContentIntent(installsIntent(context))
                 .setSilent(true)
                 .setAutoCancel(true)
+                // The APK is still on the phone, so one tap installs it again with no
+                // download — the answer to a prompt that was dismissed by accident.
+                .apply { if (retryable) addAction(0, "Retry install", retryIntent(context, installId)) }
                 .build(),
         )
     }
+
+    /** The "Retry install" action: a broadcast, so it needs no screen to be on. */
+    fun retryIntent(context: Context, installId: String): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            idFor(installId),
+            Intent(context, InstallRetryReceiver::class.java)
+                .setAction(InstallRetryReceiver.ACTION_RETRY)
+                .setPackage(context.packageName)
+                .putExtra(InstallRetryReceiver.EXTRA_INSTALL_ID, installId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
     fun cancel(context: Context, installId: String) {
         context.getSystemService<NotificationManager>()?.cancel(idFor(installId))

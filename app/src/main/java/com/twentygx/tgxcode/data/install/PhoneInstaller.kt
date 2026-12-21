@@ -142,6 +142,21 @@ class PhoneInstaller(
     /** The stream, the poll and the start can all ask for a catch-up at once. */
     private val catchingUp = Mutex()
 
+    /**
+     * Downloaded APKs this phone still holds, for retrying without a download. App-private
+     * and not evicted — see [ApkVault] for why `noBackupFilesDir` and not `cacheDir`.
+     */
+    private val vault = ApkVault(File(this.context.noBackupFilesDir, "phone-installs"))
+
+    private val _kept = MutableStateFlow<Map<String, ApkVault.Entry>>(emptyMap())
+
+    /** The kept APKs by install id, with the bytes each takes. */
+    val kept: StateFlow<Map<String, ApkVault.Entry>> = _kept.asStateFlow()
+
+    private fun refreshKept() {
+        _kept.value = vault.list().associateBy { it.id }
+    }
+
     private val _records = MutableStateFlow<List<PhoneInstall>?>(null)
 
     /** The queue as the bridge last told it, newest first. Null until first read. */
@@ -165,6 +180,12 @@ class PhoneInstaller(
     }
 
     init {
+        // Before anything needs the network: a week-old APK goes whether or not the bridge
+        // is reachable, and the old cache-dir home of these files goes with it.
+        scope.launch(Dispatchers.IO) {
+            File(this@PhoneInstaller.context.cacheDir, "phone-installs").deleteRecursively()
+            sweepKept()
+        }
         scope.launch { repo.events.collect { if (it is StreamEvent.PhoneInstallChanged) onRecord(it.install) } }
         scope.launch { repo.resyncs.collect { catchUp() } }
         scope.launch {
@@ -214,14 +235,16 @@ class PhoneInstaller(
             // Taken back at the desk while waiting on the grant: nothing is running,
             // so there is only the claim and the file to clear up.
             PhoneInstallState.CANCELLED -> {
-                scope.launch {
+                scope.launch(Dispatchers.IO) {
                     if (claimOf(record.id)?.waitingForPermission == true) {
                         forget(record.id)
-                        apkFile(record.id).delete()
                         InstallNotifications.cancel(context, record.id)
                     }
+                    // Taken back at the desk: the APK goes with it.
+                    discardFile(record.id, exceptInHand = true)
                 }
             }
+            PhoneInstallState.INSTALLED -> scope.launch(Dispatchers.IO) { discardFile(record.id, exceptInHand = true) }
             else -> Unit
         }
     }
@@ -264,6 +287,7 @@ class PhoneInstaller(
                 if (PhoneInstallRules.noLongerOurs(record, held.claimed, held.since)) abandon(record, held)
             }
             reconcile(installs)
+            withContext(Dispatchers.IO) { settleKept(installs) }
             if (!enabled.value) return
             val inHand = synchronized(activeLock) { active.keys.toSet() }
             val own = settings.installClaims()
@@ -279,6 +303,7 @@ class PhoneInstaller(
      * this phone, and the same catch-up the stream's reconnect does, from one read.
      */
     suspend fun backgroundCheck(): BackgroundRules.Fallback {
+        withContext(Dispatchers.IO) { sweepKept() }
         // A process started for the job has not loaded the config from disk yet.
         if (withTimeoutOrNull(CONFIG_WAIT_MILLIS) { config.filterNotNull().first() } == null) {
             return BackgroundRules.Fallback.Unreachable
@@ -317,20 +342,98 @@ class PhoneInstaller(
         }
     }
 
+    // ------------------------------------------------------------- kept APKs
+
+    /**
+     * **Retry install**: install again from the APK that is still on the phone — no
+     * download, whatever the bridge says about its own copy. Null once it is under way,
+     * else what to tell the person.
+     *
+     * The file is checked against the record first ([PhoneInstallRules.planKeptRetry]),
+     * and the bridge hears `installing` and then the result like any other install.
+     */
+    suspend fun retryKept(id: String): String? {
+        val entry = withContext(Dispatchers.IO) { vault.get(id) }
+            ?: return "The APK is no longer on the phone — use Retry to fetch it from the desktop."
+        val record = _records.value?.firstOrNull { it.id == id }
+            ?: return "The desktop no longer lists this install."
+        if (!enabled.value) return "Installing apps sent from the desktop is turned off in Settings."
+        if (!pm.canRequestPackageInstalls()) {
+            _canInstall.value = false
+            InstallNotifications.showNeedsPermission(context, entry.kept.label.ifBlank { record.label })
+            return "Allow TGXCode to install unknown apps first, then retry."
+        }
+        if (synchronized(activeLock) { id in active }) return "That install is already running."
+        val file = vault.file(id)
+        val plan = withContext(Dispatchers.IO) {
+            PhoneInstallRules.planKeptRetry(record, file.length(), sha256Of(file), entry.kept.packageName, entry.kept.versionName)
+        }
+        return when (plan) {
+            is PhoneInstallRules.KeptRetry.Refuse -> plan.why
+            is PhoneInstallRules.KeptRetry.Damaged -> {
+                withContext(Dispatchers.IO) { discardFile(id) }
+                "${plan.why} It was removed — use Retry to fetch it again."
+            }
+            is PhoneInstallRules.KeptRetry.Reinstall -> {
+                InstallNotifications.cancel(context, id)
+                launchWork(id) { held -> runKept(record, entry, plan.report, held) }
+                null
+            }
+        }
+    }
+
+    /** Drop one kept APK on request, freeing its space. The desktop's record is left as it is. */
+    suspend fun discardKept(id: String) = withContext(Dispatchers.IO) { discardFile(id) }
+
+    /** Delete [id]'s APK, kept or partial. Not while an install is working on it, when [exceptInHand]. */
+    private fun discardFile(id: String, exceptInHand: Boolean = false) {
+        if (exceptInHand && synchronized(activeLock) { id in active }) return
+        vault.delete(id)
+        refreshKept()
+    }
+
+    /** The week's cleanup, plus a fresh read of what is kept. */
+    private fun sweepKept() {
+        val inHand = synchronized(activeLock) { active.keys.toSet() }
+        val removed = vault.sweep(inHand)
+        if (removed.isNotEmpty()) Tgx.d("install: swept ${removed.size} kept APK(s) older than a week")
+        refreshKept()
+    }
+
+    /**
+     * Drop kept APKs whose install is over or gone from the bridge's list: installed
+     * elsewhere, taken back at the desk, or fallen off the end of the newest twenty —
+     * a row the screen can no longer show cannot be retried either.
+     */
+    private fun settleKept(installs: List<PhoneInstall>) {
+        val inHand = synchronized(activeLock) { active.keys.toSet() }
+        for (entry in vault.list()) {
+            if (entry.id in inHand) continue
+            val state = installs.firstOrNull { it.id == entry.id }?.state
+            if (state == null || state in PhoneInstallState.FINAL) vault.delete(entry.id)
+        }
+        refreshKept()
+    }
+
     private fun enqueue(record: PhoneInstall, claimed: Boolean) {
         if (!enabled.value) return
+        launchWork(record.id) { held -> run(record, claimed, held) }
+    }
+
+    /** One install in hand: queued behind the others, tracked for [busy], stopped by [abandon]. */
+    private fun launchWork(id: String, body: suspend (InHand) -> Unit) {
         synchronized(activeLock) {
-            if (record.id in active) return
+            if (id in active) return
             val held = InHand()
             held.job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    serial.withLock { run(record, claimed, held) }
+                    serial.withLock { body(held) }
                 } finally {
-                    synchronized(activeLock) { active.remove(record.id) }
+                    synchronized(activeLock) { active.remove(id) }
                     activeChanged()
                 }
             }
-            active[record.id] = held
+            active[id] = held
             held.job.start()
         }
         activeChanged()
@@ -351,7 +454,7 @@ class PhoneInstaller(
 
     // ------------------------------------------------------------- the work
 
-    private fun apkFile(id: String) = File(context.cacheDir, "phone-installs/$id.apk")
+    private fun apkFile(id: String) = vault.file(id)
 
     private suspend fun run(record: PhoneInstall, claimed: Boolean, held: InHand) {
         val id = record.id
@@ -389,6 +492,10 @@ class PhoneInstaller(
             show(InstallWork(id, label, PhoneInstallState.DOWNLOADING, 0, record.size))
 
             if (!alreadyHere(record, file)) {
+                // A file that was kept as whole and no longer checks out is not a prefix
+                // worth resuming either.
+                if (vault.get(id) != null) discardFile(id)
+                file.parentFile?.mkdirs()
                 val wrong = download(record, label, file, held)
                 if (wrong != null) return fail(id, label, wrong, held)
             }
@@ -405,6 +512,13 @@ class PhoneInstaller(
                 previousVersionName = installedInfo(packageName)?.versionName,
             )
             remember(kept)
+            // Whole, checked and readable: from here it is kept until it installs, however
+            // the install goes. A newer build of the same app makes older ones pointless.
+            withContext(Dispatchers.IO) {
+                vault.supersede(packageName, id)
+                vault.keep(id, packageName, versionName, app)
+                refreshKept()
+            }
 
             if (!pm.canRequestPackageInstalls()) {
                 _canInstall.value = false
@@ -434,7 +548,7 @@ class PhoneInstaller(
             val keep = held.abandoned == PhoneInstallState.PENDING
             Tgx.d("install $id: stopped" + (held.abandoned?.let { " ($it on the desk)" } ?: ""))
             withContext(NonCancellable) {
-                if (!keep) file.delete()
+                if (!keep) runCatching { discardFile(id) }
                 runCatching { forget(id) }
             }
             throw cancelled
@@ -444,6 +558,43 @@ class PhoneInstaller(
             // scope, with no handler, take the process down with it.
             Tgx.w("install $id: stopped by ${t.javaClass.simpleName}", t)
             fail(id, label, "The install stopped on the phone: ${t.message ?: t.javaClass.simpleName}", held)
+        } finally {
+            _work.value = null
+            InstallNotifications.cancelProgress(context)
+            wakeLock?.takeIf { it.isHeld }?.release()
+        }
+    }
+
+    /**
+     * [retryKept]'s work: the APK is already here and was checked, so this is the tail
+     * of [run] — a claim to remember, then the commit. Nothing is downloaded or posted
+     * as `downloading`, which the bridge would refuse once its own copy is gone.
+     */
+    private suspend fun runKept(record: PhoneInstall, entry: ApkVault.Entry, report: PhoneInstallStatus?, held: InHand) {
+        val id = record.id
+        val app = entry.kept.label.ifBlank { record.label.ifBlank { record.fileName.ifBlank { "the app" } } }
+        held.since = record.updatedAt
+        held.claimed = true
+        wakeLock?.acquire(WAKE_MILLIS)
+        try {
+            remember(
+                Claim(
+                    id = id,
+                    claimedAt = System.currentTimeMillis(),
+                    label = app,
+                    packageName = entry.kept.packageName,
+                    versionName = entry.kept.versionName,
+                    previousVersionName = installedInfo(entry.kept.packageName)?.versionName,
+                ),
+            )
+            Tgx.d("install $id: installing again from the kept APK (${entry.bytes} bytes)")
+            commit(id, vault.file(id), app, entry.kept.packageName, entry.kept.versionName, held, report?.message)
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) { runCatching { forget(id) } }
+            throw cancelled
+        } catch (t: Throwable) {
+            Tgx.w("install $id: stopped by ${t.javaClass.simpleName}", t)
+            fail(id, app, "The install stopped on the phone: ${t.message ?: t.javaClass.simpleName}", held)
         } finally {
             _work.value = null
             InstallNotifications.cancelProgress(context)
@@ -554,9 +705,13 @@ class PhoneInstaller(
         packageName: String,
         versionName: String?,
         held: InHand,
+        message: String? = null,
     ) {
         show(InstallWork(id, app, PhoneInstallState.INSTALLING))
-        report(id, PhoneInstallStatus(PhoneInstallState.INSTALLING, packageName = packageName, versionName = versionName))
+        report(
+            id,
+            PhoneInstallStatus(PhoneInstallState.INSTALLING, message = message, packageName = packageName, versionName = versionName),
+        )
         Tgx.d("install $id: committing $packageName $versionName" + if (packageName == context.packageName) " (self-update)" else "")
 
         val installer = pm.packageInstaller
@@ -601,8 +756,9 @@ class PhoneInstaller(
                     session.commit(pending.intentSender)
                 }
             }
-            // PackageInstaller has its own copy now.
-            file.delete()
+            // PackageInstaller has its own copy now, but ours stays until the result says it
+            // installed: a prompt dismissed by accident comes back as a failure, and the
+            // retry is this file. [onResult] and [reconcile] are what delete it.
         } catch (cancelled: CancellationException) {
             if (sessionId >= 0) runCatching { installer.abandonSession(sessionId) }
             throw cancelled
@@ -640,11 +796,19 @@ class PhoneInstaller(
                 deliver(id, PhoneInstallStatus(outcome.state, outcome.message, packageName, versionName), done = false)
             }
             PhoneInstallState.INSTALLED -> {
+                withContext(Dispatchers.IO) { discardFile(id) }
                 InstallNotifications.showInstalled(context, id, app, versionName, packageName)
                 deliver(id, PhoneInstallStatus(outcome.state, null, packageName, versionName), done = true)
             }
             else -> {
-                InstallNotifications.showFailed(context, id, app, outcome.message.orEmpty())
+                // A dismissed prompt, a full phone, a signature fixed by uninstalling: the
+                // file is fine, so it stays for Retry install. A broken or incompatible
+                // one has no second try in it.
+                val retryable = withContext(Dispatchers.IO) {
+                    if (!outcome.keepApk) discardFile(id)
+                    vault.get(id) != null
+                }
+                InstallNotifications.showFailed(context, id, app, outcome.message.orEmpty(), retryable)
                 deliver(id, PhoneInstallStatus(outcome.state, outcome.message, packageName, versionName), done = true)
             }
         }
@@ -695,6 +859,7 @@ class PhoneInstaller(
                 // above all, which killed the process that committed it.
                 record.state in IN_FLIGHT && landed -> {
                     Tgx.d("install ${claim.id}: ${claim.packageName} is on — reporting installed")
+                    withContext(Dispatchers.IO) { discardFile(claim.id) }
                     InstallNotifications.showInstalled(context, claim.id, claim.label, info.versionName, claim.packageName)
                     deliver(
                         claim.id,
@@ -725,8 +890,12 @@ class PhoneInstaller(
         // Our own `failed`, coming back on the stream, is not news about this work.
         held?.claimed = false
         Tgx.w("install $id failed: $message")
-        apkFile(id).delete()
-        InstallNotifications.showFailed(context, id, app, message)
+        // Whole and checked (kept) stays for Retry install; a partial or unreadable file goes.
+        val retryable = withContext(NonCancellable + Dispatchers.IO) {
+            if (vault.get(id) == null) discardFile(id)
+            vault.get(id) != null
+        }
+        InstallNotifications.showFailed(context, id, app, message, retryable)
         deliver(id, PhoneInstallStatus(PhoneInstallState.FAILED, message), done = true)
     }
 

@@ -168,6 +168,10 @@
             android:name=".service.InstallResultReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".service.InstallRetryReceiver"
+            android:exported="false" />
+
         <!-- The pulse alarm: wakes a sleeping phone to check the stream. See BackgroundHealth. -->
         <receiver
             android:name=".service.PulseReceiver"

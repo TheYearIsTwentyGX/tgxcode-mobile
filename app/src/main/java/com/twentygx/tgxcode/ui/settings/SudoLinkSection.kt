@@ -63,9 +63,20 @@ fun SudoLinkSection(
     val colors = tgx
     LaunchedEffect(Unit) { onRefresh() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-        Text("Sudo", style = MaterialTheme.typography.bodyLarge)
+    // Folded when the phone is linked and nothing about the link needs a look; the
+    // header's own choice lasts as long as this screen.
+    val health = SectionRules.sudo(state, allowRemote)
+    var chosen by remember { mutableStateOf<Boolean?>(null) }
+    val open = SectionRules.expanded(health, chosen)
 
+    CollapsibleSection(
+        title = "Sudo",
+        summary = state.link?.let { "Linked as “${it.label}”" } ?: "Not linked",
+        health = health,
+        expanded = open,
+        onToggle = { chosen = !open },
+        modifier = Modifier.padding(top = 8.dp),
+    ) {
         val link = state.link
         if (link != null) {
             Text(
