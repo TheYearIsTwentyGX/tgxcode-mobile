@@ -576,9 +576,12 @@ fun TgxCodeRoot(
                             isRefreshing = refreshing,
                             onRefresh = vm::refresh,
                         ) {
+                            val cachedAt by vm.repo.cachedAt.collectAsStateWithLifecycle()
                             SessionsScreen(
                                 sessions = sessions,
                                 board = board,
+                                cachedAt = cachedAt,
+                                now = now,
                                 answering = answering,
                                 askingSessions = askingSessions,
                                 filter = filter,

@@ -46,6 +46,7 @@ import com.twentygx.tgxcode.data.model.Ask
 import com.twentygx.tgxcode.data.model.Overview
 import com.twentygx.tgxcode.data.model.PrsPayload
 import com.twentygx.tgxcode.data.model.SessionSummary
+import com.twentygx.tgxcode.data.repo.SnapshotRules
 import com.twentygx.tgxcode.ui.common.EmptyState
 import com.twentygx.tgxcode.ui.common.PrBadge
 import com.twentygx.tgxcode.ui.common.PrGlyph
@@ -107,6 +108,13 @@ fun SessionsScreen(
     onShowArchivedChanged: (Boolean) -> Unit = {},
     /** Opens one of a session's dev servers. */
     onPreview: (sessionId: String, port: Int) -> Unit = { _, _ -> },
+    /**
+     * When [sessions] and [board] are last run's snapshot rather than the bridge's
+     * answer: when it was saved. Null once fresh data lands.
+     */
+    cachedAt: Long? = null,
+    /** Epoch millis, ticking, for the cached line's age. */
+    now: Long = System.currentTimeMillis(),
     modifier: Modifier = Modifier,
 ) {
     val needle = filter.trim().lowercase()
@@ -166,6 +174,18 @@ fun SessionsScreen(
                 onClick = { onShowArchivedChanged(!showArchived) },
                 label = { Text("Archived · $archivedCount") },
                 modifier = Modifier.padding(horizontal = Metrics.ScreenPadding),
+            )
+        }
+
+        // Quiet on purpose: the list is usable as it stands, and it is replaced the
+        // moment the bridge answers. Its asks were left out of the cache, so nothing
+        // here can answer a request that may be long gone.
+        if (cachedAt != null) {
+            Text(
+                SnapshotRules.cachedLine(cachedAt, now),
+                style = MaterialTheme.typography.labelSmall,
+                color = tgx.textMuted,
+                modifier = Modifier.padding(horizontal = Metrics.ScreenPadding, vertical = 4.dp),
             )
         }
 

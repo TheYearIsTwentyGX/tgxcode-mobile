@@ -32,8 +32,10 @@ class WidgetFeeder(
         // The board is null until the first load; pushing that would overwrite the last
         // real state with an empty one.
         scope.launch {
-            combine(repository.board, repository.sessions) { board, sessions ->
-                board?.let { widgetModelOf(it, sessions) }
+            // Nor a cached board: the widget keeps its own last state already, and the
+            // cache has its asks taken out, so it would claim "nothing waiting".
+            combine(repository.board, repository.sessions, repository.cachedAt) { board, sessions, cachedAt ->
+                board?.takeIf { cachedAt == null }?.let { widgetModelOf(it, sessions) }
             }
                 .distinctUntilChanged()
                 // Throttle: render the first change now, then at most every 15 s, the
