@@ -2,7 +2,11 @@ package com.twentygx.tgxcode.ui.markdown
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.compose.elements.MarkdownHighlightedCodeBlock
+import com.mikepenz.markdown.compose.elements.MarkdownHighlightedCodeFence
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
@@ -23,9 +27,10 @@ import com.twentygx.tgxcode.ui.theme.tgx
  * the theme, the fallback is a hand-rolled `AnnotatedString` pass over the same AST
  * (`org.jetbrains:markdown`, which this is built on), and it touches this package only.
  *
- * Worth knowing: the phone client has **no syntax highlighting** — `mobile.js`
- * imports `markdown.js` and never `highlight.js` — so the hardest requirement a
- * markdown renderer usually carries simply is not one here.
+ * Code blocks are syntax-highlighted by the renderer's own code add-on, in the app's
+ * palette ([TgxSyntaxTheme]). `mobile.js` has none; this is a deliberate step past it.
+ * The highlighting runs asynchronously and paints over plain text of the same size,
+ * so nothing reflows when it lands.
  *
  * All headings flatten to one size, matching mobile.css, where h1/h2/h3 are all
  * 15px. A phone transcript is not a document and a large H1 mid-conversation reads
@@ -63,6 +68,7 @@ fun MarkdownText(
      * there is no second `Loading` frame to flicker through.
      */
     val state = rememberMarkdownState(content = text, immediate = true)
+    val highlights = remember { tgxHighlightsBuilder() }
 
     Markdown(
         markdownState = state,
@@ -70,6 +76,24 @@ fun MarkdownText(
         colors = tgxMarkdownColors(),
         typography = tgxMarkdownTypography(),
         annotator = markdownAnnotator(config = markdownAnnotatorConfig(eolAsNewLine = keepLineBreaks)),
+        components = markdownComponents(
+            codeBlock = {
+                MarkdownHighlightedCodeBlock(
+                    content = it.content,
+                    node = it.node,
+                    style = it.typography.code,
+                    highlightsBuilder = highlights,
+                )
+            },
+            codeFence = {
+                MarkdownHighlightedCodeFence(
+                    content = it.content,
+                    node = it.node,
+                    style = it.typography.code,
+                    highlightsBuilder = highlights,
+                )
+            },
+        ),
     )
 }
 
