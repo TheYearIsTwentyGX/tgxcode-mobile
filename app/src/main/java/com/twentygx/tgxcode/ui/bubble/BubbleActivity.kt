@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -124,11 +126,17 @@ private fun BubbleScreen(vm: BubbleViewModel, onOpenInApp: (String) -> Unit) {
     }
 
     CompositionLocalProvider(LocalProjectColors provides projectColors) {
+        // The bubble's window is a box inside the screen, with the system's own chrome (the
+        // Manage button, reported as a caption-bar inset) over part of it. Inset the whole
+        // screen once, by exactly what overlaps this window, and consume it so the composer's
+        // own navigation-bar and keyboard padding (which serve the full-screen app) add
+        // nothing on top. Scaffold's default would pad again, by the same insets, a second time.
         Scaffold(
             snackbarHost = { SnackbarHost(snackbar) },
-            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets(0),
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
         ) { padding ->
-            Surface(Modifier.fillMaxSize().padding(padding).imePadding()) {
+            Surface(Modifier.fillMaxSize().padding(padding)) {
                 val id = selected
                 if (id == null) {
                     Feed(vm, onOpen = vm::open)
