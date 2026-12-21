@@ -55,6 +55,14 @@ class AppContainer(context: Context) {
     val stayConnected: StateFlow<Boolean> =
         settings.stayConnected.stateIn(appScope, SharingStarted.Eagerly, false)
 
+    /**
+     * Hot from process start, so an activity opening a moment later usually composes
+     * its first frame in the chosen theme rather than the default one, and the main
+     * window and a bubble share one value.
+     */
+    val theme: StateFlow<com.twentygx.tgxcode.data.settings.ThemePrefs> =
+        settings.theme.stateIn(appScope, SharingStarted.Eagerly, com.twentygx.tgxcode.data.settings.ThemePrefs())
+
     private val clients = BridgeClients(
         tokenProvider = { config.value?.token },
         accessProvider = { config.value?.access },

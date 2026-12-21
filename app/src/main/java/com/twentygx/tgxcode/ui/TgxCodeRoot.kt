@@ -957,6 +957,8 @@ fun TgxCodeRoot(
                             onThinkingExpandedChanged = { vm.setThinkingExpanded(it) },
                             onHapticTickChanged = { vm.setHapticTick(it) },
                             onNotifyModeChanged = vm::setNotifyMode,
+                            onThemeModeChanged = vm::setThemeMode,
+                            onDynamicColourChanged = vm::setDynamicColour,
                             onGrantInstallPermission = vm::grantInstallPermission,
                             onOpenSnippets = { nav.navigate(Snippets) }.takeIf { !connection.isRefused && connection != ConnState.Unconfigured },
                             onOpenInstalls = { nav.navigate(Installs) }.takeIf { !connection.isRefused && connection != ConnState.Unconfigured },

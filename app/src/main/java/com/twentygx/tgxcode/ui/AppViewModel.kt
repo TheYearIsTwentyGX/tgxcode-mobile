@@ -271,6 +271,9 @@ class AppViewModel(
             }
         }
         viewModelScope.launch {
+            container.theme.collect { theme -> _settingsUi.value = _settingsUi.value.copy(theme = theme) }
+        }
+        viewModelScope.launch {
             container.phoneInstalls.canInstall.collect { can ->
                 _settingsUi.value = _settingsUi.value.copy(canInstallApps = can)
             }
@@ -979,6 +982,14 @@ class AppViewModel(
 
     fun setNotifyMode(mode: com.twentygx.tgxcode.data.settings.NotifyMode) = viewModelScope.launch {
         container.settings.setNotifyMode(mode)
+    }
+
+    fun setThemeMode(mode: com.twentygx.tgxcode.data.settings.ThemeMode) = viewModelScope.launch {
+        container.settings.setThemeMode(mode)
+    }
+
+    fun setDynamicColour(on: Boolean) = viewModelScope.launch {
+        container.settings.setDynamicColour(on)
     }
 
     /** The phone-installs queue, for the Installs screen. */

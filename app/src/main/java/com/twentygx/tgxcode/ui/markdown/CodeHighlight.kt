@@ -14,8 +14,12 @@ import dev.snipme.highlights.model.SyntaxTheme
  * Syntax colours from the app's own palette, not one of the library's themes, so code
  * looks like it belongs here: keywords purple, strings green, literals peach, comments
  * faint. The values are the ones in `ui/theme/Color.kt`, as 0xRRGGBB.
+ *
+ * Fixed ints rather than theme tokens because the library takes a [SyntaxTheme] of
+ * ints, and because highlighting runs off the main thread where no composition local
+ * can be read. So there is one per palette, and [syntaxTheme] picks.
  */
-val TgxSyntaxTheme = SyntaxTheme(
+val TgxSyntaxDark = SyntaxTheme(
     key = "tgx",
     code = 0xE3E3E3,
     keyword = 0xD0BCFF,
@@ -28,8 +32,29 @@ val TgxSyntaxTheme = SyntaxTheme(
     mark = 0xA8C7FA,
 )
 
-/** A fresh builder for the markdown renderer's code blocks, in [TgxSyntaxTheme]. */
-fun tgxHighlightsBuilder(): Highlights.Builder = Highlights.Builder(theme = TgxSyntaxTheme)
+/**
+ * The light counterpart: the desktop's Paper syntax roles (`--syn-*` in
+ * `web/css/base.css`), which are a shade deeper than Paper's plain hues because code is
+ * read at length. Each is AA on the code block's white ground (`ThemeContrastTest`).
+ */
+val TgxSyntaxLight = SyntaxTheme(
+    key = "tgx-light",
+    code = 0x1D1C1A,      // --text
+    keyword = 0x7B3FC4,   // --syn-keyword
+    string = 0x1B7038,    // --syn-string
+    literal = 0x8F4C00,   // --syn-number
+    comment = 0x6B665D,   // --syn-comment
+    metadata = 0x7A5600,  // --yellow, as the dark theme's metadata is its yellow
+    multilineComment = 0x6B665D,
+    punctuation = 0x5F5B53, // --syn-punct
+    mark = 0x1A56C4,      // --syn-fn / --blue
+)
+
+/** The syntax colours for a light or dark palette: `syntaxTheme(tgx.isDark)`. */
+fun syntaxTheme(dark: Boolean): SyntaxTheme = if (dark) TgxSyntaxDark else TgxSyntaxLight
+
+/** A fresh builder for the markdown renderer's code blocks, in [syntaxTheme]. */
+fun tgxHighlightsBuilder(dark: Boolean): Highlights.Builder = Highlights.Builder(theme = syntaxTheme(dark))
 
 /**
  * The highlighter's language for a file path, or null when it has none: the diff view
@@ -76,10 +101,16 @@ fun languageForPath(path: String): SyntaxLanguage? {
  *
  * Header lines (`diff`, `index`, `---`, `+++`, `@@`) come back as plain text.
  *
+ * [theme] is [syntaxTheme] for the palette on screen.
+ *
  * Returns null when [language] is null. Not cheap on a big diff: call it off the main
  * thread.
  */
-fun highlightDiff(diff: String, language: SyntaxLanguage?): List<AnnotatedString>? {
+fun highlightDiff(
+    diff: String,
+    language: SyntaxLanguage?,
+    theme: SyntaxTheme = TgxSyntaxDark,
+): List<AnnotatedString>? {
     language ?: return null
     val lines = diff.lines()
     val isBody = BooleanArray(lines.size) { !isDiffHeader(lines[it]) }
@@ -94,7 +125,7 @@ fun highlightDiff(diff: String, language: SyntaxLanguage?): List<AnnotatedString
         code.append(line.drop(1))
     }
 
-    val highlights = Highlights.Builder(code = code.toString(), language = language, theme = TgxSyntaxTheme)
+    val highlights = Highlights.Builder(code = code.toString(), language = language, theme = theme)
         .build()
         .getHighlights()
 

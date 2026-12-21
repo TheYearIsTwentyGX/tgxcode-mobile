@@ -29,7 +29,9 @@ val Text4 = Color(0xFF6F7579)       // --text-4
 
 // Accents.
 val Blue = Color(0xFFA8C7FA)        // --blue        tool names, active tab
+val OnBlue = Color(0xFF062E6F)      // --on-blue     text on solid --blue (M3 onPrimary)
 val BlueDeep = Color(0xFF0B57D0)    // --blue-deep   affirmative buttons, send
+val OnBlueDeep = Color(0xFFFFFFFF)  // --on-blue-deep
 val BlueCont = Color(0xFF1F3760)    // --blue-cont   the user message bubble
 val BlueTint = Color(0xFF16233A)    // --blue-tint   remote banner, ask-dot halo
 
@@ -45,3 +47,56 @@ val Orange = Color(0xFFFFAB5C)      // --orange       stripe, shield, text
 val OrangeTint = Color(0xFF291C10)  // --orange-tint  the card's ground
 val OrangeCont = Color(0xFF4A2E12)  // --orange-cont  Hold to approve, at rest
 val OnOrange = Color(0xFF2E1600)    // --on-orange    the ROOT pill's text
+
+/**
+ * Paper, the desktop's light theme (`web/css/base.css`, `:root[data-theme="paper"]`),
+ * token for token. As the desktop puts it, re-derived for a light page rather than
+ * inverted from the dark one:
+ *
+ * - Raised surfaces get *lighter*: white cards ([S1], [S2]) on an off-white page ([Bg]).
+ *   [S3] and up get darker again, because they are the pressed and chip grounds, and a
+ *   step that lightened white would be invisible.
+ * - Every hue is dark enough to be text on white, AA (4.5:1) or better on [S2], [S1]
+ *   and [Bg]; `ThemeContrastTest` holds it to that. The `-cont` and `-tint` grounds are
+ *   pale, and the text on them is the dark end of the same hue.
+ */
+object Paper {
+    val Bg = Color(0xFFF4F2ED)
+    val S1 = Color(0xFFFBFAF7)
+    val S2 = Color(0xFFFFFFFF)
+    val S3 = Color(0xFFECE9E2)
+    val S4 = Color(0xFFE2DED5)
+    val S5 = Color(0xFFD3CEC3)
+
+    val Outline = Color(0xFFC4BDAF)
+    val OutlineSoft = Color(0xFFDDD8CD)
+
+    val TextHi = Color(0xFF1D1C1A)
+    val Text2 = Color(0xFF3D3A35)
+    val Text3 = Color(0xFF5F5B53)
+    val Text4 = Color(0xFF6D685F)
+
+    val Blue = Color(0xFF1A56C4)
+    val OnBlue = Color(0xFFFFFFFF)
+    val BlueDeep = Color(0xFF14469F)
+    val OnBlueDeep = Color(0xFFFFFFFF)
+    val BlueCont = Color(0xFFDBE6FB)
+    val OnBlueCont = Color(0xFF0D2F6E)
+    val BlueTint = Color(0xFFEDF2FC)
+
+    val Green = Color(0xFF1C783C)
+    val Yellow = Color(0xFF7A5600)
+    val Red = Color(0xFFB3261E)
+    val Purple = Color(0xFF6B4FBB)
+    val Peach = Color(0xFFA1432B)
+
+    val Orange = Color(0xFFA34A00)
+    val OrangeTint = Color(0xFFFDF2E8)
+    val OrangeCont = Color(0xFFFDE3CC)
+    val OnOrange = Color(0xFFFFFFFF)
+
+    // --diff-add-bg and --diff-del-bg: opaque, because the dark theme's 10% wash of
+    // green over cream leaves green text at 4.3:1, under AA.
+    val DiffAdd = Color(0xFFE3F3E6)
+    val DiffDel = Color(0xFFFBE4E2)
+}

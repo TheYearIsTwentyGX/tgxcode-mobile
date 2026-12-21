@@ -2,7 +2,10 @@ package com.twentygx.tgxcode
 
 import androidx.compose.ui.graphics.Color
 import com.twentygx.tgxcode.ui.markdown.highlightDiff
+import com.twentygx.tgxcode.ui.markdown.TgxSyntaxDark
+import com.twentygx.tgxcode.ui.markdown.TgxSyntaxLight
 import com.twentygx.tgxcode.ui.markdown.languageForPath
+import com.twentygx.tgxcode.ui.markdown.syntaxTheme
 import dev.snipme.highlights.model.SyntaxLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -46,5 +49,16 @@ class CodeHighlightTest {
         assertEquals(Color(0xFFD0BCFF), keyword.item.color)
         // And the string literal, quotes included.
         assertTrue(added.spanStyles.any { added.text.substring(it.start, it.end).contains("new") })
+    }
+
+    @Test
+    fun theLightPaletteHighlightsInItsOwnColours() {
+        assertEquals(TgxSyntaxDark, syntaxTheme(dark = true))
+        assertEquals(TgxSyntaxLight, syntaxTheme(dark = false))
+
+        val line = highlightDiff("+val a = 1", SyntaxLanguage.KOTLIN, syntaxTheme(dark = false))!!.single()
+        val keyword = line.spanStyles.single { line.text.substring(it.start, it.end) == "val" }
+        // --syn-keyword in the desktop's Paper, not the dark theme's pale purple.
+        assertEquals(Color(0xFF7B3FC4), keyword.item.color)
     }
 }

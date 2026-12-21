@@ -79,7 +79,8 @@ class BubbleActivity : ComponentActivity() {
         setLocusContext(LocusIdCompat(RequestedChat.SHORTCUT_ID).toLocusId(), null)
         val container = (application as TgxApp).container
         setContent {
-            TgxCodeTheme {
+            val theme by container.theme.collectAsStateWithLifecycle()
+            TgxCodeTheme(theme) {
                 val model: BubbleViewModel = viewModel(factory = BubbleViewModel.Factory(container))
                 vm = model
                 BubbleScreen(model, onOpenInApp = ::openInApp)

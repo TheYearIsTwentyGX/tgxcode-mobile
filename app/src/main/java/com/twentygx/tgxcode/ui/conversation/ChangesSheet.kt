@@ -47,6 +47,7 @@ import com.twentygx.tgxcode.ui.theme.Metrics
 import com.twentygx.tgxcode.ui.theme.TgxType
 import com.twentygx.tgxcode.ui.theme.tgx
 import com.twentygx.tgxcode.ui.markdown.highlightDiff
+import com.twentygx.tgxcode.ui.markdown.syntaxTheme
 import com.twentygx.tgxcode.ui.markdown.isDiffHeader
 import com.twentygx.tgxcode.ui.markdown.languageForPath
 import kotlinx.coroutines.Dispatchers
@@ -300,15 +301,18 @@ private fun DiffView(api: BridgeApi, sessionId: String, path: String) {
 @Composable
 internal fun DiffText(diff: String, truncatedBytes: Long = 0, path: String? = null) {
     val lines = remember(diff) { diff.lines() }
-    val highlighted by produceState<List<AnnotatedString>?>(null, diff, path) {
+    val syntax = syntaxTheme(tgx.isDark)
+    val highlighted by produceState<List<AnnotatedString>?>(null, diff, path, syntax) {
         value = withContext(Dispatchers.Default) {
-            runCatching { highlightDiff(diff, path?.let(::languageForPath)) }.getOrNull()
+            runCatching { highlightDiff(diff, path?.let(::languageForPath), syntax) }.getOrNull()
         }
     }
     val green = tgx.green
     val red = tgx.red
     val blue = MaterialTheme.colorScheme.primary
     val faint = tgx.textFaint
+    val diffAdd = tgx.diffAdd
+    val diffDel = tgx.diffDel
     val body = MaterialTheme.colorScheme.onSurfaceVariant
     LazyColumn(
         Modifier
@@ -332,8 +336,8 @@ internal fun DiffText(diff: String, truncatedBytes: Long = 0, path: String? = nu
                 Text(line.ifEmpty { " " }, style = TgxType.mono12, softWrap = false, color = color)
             } else {
                 val tint = when (color) {
-                    green -> green.copy(alpha = 0.10f)
-                    red -> red.copy(alpha = 0.10f)
+                    green -> diffAdd
+                    red -> diffDel
                     else -> Color.Transparent
                 }
                 Text(

@@ -28,8 +28,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.twentygx.tgxcode.data.sudo.SudoLinkState
 import com.twentygx.tgxcode.ui.theme.Metrics
-import com.twentygx.tgxcode.ui.theme.OnOrange
-import com.twentygx.tgxcode.ui.theme.Orange
 import com.twentygx.tgxcode.ui.theme.Pill
 import com.twentygx.tgxcode.ui.theme.tgx
 import java.text.DateFormat
@@ -108,7 +106,7 @@ fun SudoLinkSection(
                 Text("Forget on this phone", color = colors.red)
             }
         } else {
-            state.dropped?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Orange) }
+            state.dropped?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = tgx.orange) }
             state.otherBridge?.let {
                 Text(
                     "This phone was linked on another bridge (${it.origin}). Link it again for this one.",
@@ -169,8 +167,8 @@ fun SudoLinkSection(
                 enabled = canLink,
                 shape = Pill,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Orange,
-                    contentColor = OnOrange,
+                    containerColor = tgx.orange,
+                    contentColor = tgx.onOrange,
                     disabledContainerColor = colors.s4,
                     disabledContentColor = colors.textFaint,
                 ),

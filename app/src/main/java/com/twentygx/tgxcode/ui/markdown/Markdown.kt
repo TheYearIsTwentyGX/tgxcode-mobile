@@ -28,7 +28,7 @@ import com.twentygx.tgxcode.ui.theme.tgx
  * (`org.jetbrains:markdown`, which this is built on), and it touches this package only.
  *
  * Code blocks are syntax-highlighted by the renderer's own code add-on, in the app's
- * palette ([TgxSyntaxTheme]). `mobile.js` has none; this is a deliberate step past it.
+ * palette ([syntaxTheme]). `mobile.js` has none; this is a deliberate step past it.
  * The highlighting runs asynchronously and paints over plain text of the same size,
  * so nothing reflows when it lands.
  *
@@ -68,7 +68,8 @@ fun MarkdownText(
      * there is no second `Loading` frame to flicker through.
      */
     val state = rememberMarkdownState(content = text, immediate = true)
-    val highlights = remember { tgxHighlightsBuilder() }
+    val dark = tgx.isDark
+    val highlights = remember(dark) { tgxHighlightsBuilder(dark) }
 
     Markdown(
         markdownState = state,
