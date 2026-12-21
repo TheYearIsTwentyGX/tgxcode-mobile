@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -46,8 +47,8 @@ import com.twentygx.tgxcode.ui.theme.tgx
 import kotlinx.coroutines.launch
 
 /**
- * A long press on a message opens a menu with two items: **Copy message…** and
- * **Select text**.
+ * A long press on a message opens a menu with **Copy message…**, **Select text** and,
+ * where there is a composer, **Quote in reply**.
  *
  * This takes over the gesture a `SelectionContainer` used to own, and that is on
  * purpose. Selecting a whole reply with the handles was the only way to copy it, and
@@ -79,6 +80,7 @@ fun MessageActions(
     }
 
     val haptics = LocalHapticFeedback.current
+    val quoteInReply = LocalQuoteInReply.current
     var menuAt by remember { mutableStateOf<Offset?>(null) }
     var askFormat by remember { mutableStateOf(false) }
     var selecting by remember { mutableStateOf(false) }
@@ -115,6 +117,12 @@ fun MessageActions(
                     text = { Text("Select text") },
                     onClick = { menuAt = null; selecting = true },
                 )
+                quoteInReply?.let { quote ->
+                    DropdownMenuItem(
+                        text = { Text("Quote in reply") },
+                        onClick = { menuAt = null; quote(markdown) },
+                    )
+                }
                 extra.forEach { action ->
                     DropdownMenuItem(
                         text = { Text(action.label) },
@@ -128,6 +136,15 @@ fun MessageActions(
     if (askFormat) CopyFormatDialog(markdown, onDone = { askFormat = false })
     if (selecting) SelectTextSheet(onDismiss = { selecting = false }, content = selectable)
 }
+
+/**
+ * What "Quote in reply" does with a message's Markdown. Provided by the conversation
+ * screen, which owns the composer; absent anywhere there is no composer to quote into
+ * (a subagent's transcript), and the menu item is then left out.
+ *
+ * The whole message is quoted: the Select text sheet does not expose what was selected.
+ */
+val LocalQuoteInReply = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 /** One more line in a message's long-press menu. */
 data class MessageAction(val label: String, val onClick: () -> Unit)
