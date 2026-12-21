@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.twentygx.tgxcode.core.ApiResult
@@ -44,6 +46,11 @@ import com.twentygx.tgxcode.ui.common.TgxSheet
 import com.twentygx.tgxcode.ui.theme.Metrics
 import com.twentygx.tgxcode.ui.theme.TgxType
 import com.twentygx.tgxcode.ui.theme.tgx
+import com.twentygx.tgxcode.ui.markdown.highlightDiff
+import com.twentygx.tgxcode.ui.markdown.isDiffHeader
+import com.twentygx.tgxcode.ui.markdown.languageForPath
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** One loaded answer, or why there is none. */
 private sealed interface Loaded<out T> {
@@ -277,16 +284,27 @@ private fun DiffView(api: BridgeApi, sessionId: String, path: String) {
                 )
                 f.binary -> Note("A binary file — there is no text diff to show.")
                 f.diff.isBlank() -> Note("No uncommitted change. It may have been committed since.")
-                else -> DiffText(f.diff, f.truncated)
+                else -> DiffText(f.diff, f.truncated, path)
             }
         }
     }
 }
 
-/** A unified diff, coloured by line, scrolling both ways inside the sheet. */
+/**
+ * A unified diff, coloured by line, scrolling both ways inside the sheet.
+ *
+ * When [path] names a language the highlighter knows, the code is syntax-coloured and
+ * the line's colour moves to a tint behind it and to the `+`/`-` marker. The plain
+ * colours show first and stay for any other file.
+ */
 @Composable
-internal fun DiffText(diff: String, truncatedBytes: Long = 0) {
+internal fun DiffText(diff: String, truncatedBytes: Long = 0, path: String? = null) {
     val lines = remember(diff) { diff.lines() }
+    val highlighted by produceState<List<AnnotatedString>?>(null, diff, path) {
+        value = withContext(Dispatchers.Default) {
+            runCatching { highlightDiff(diff, path?.let(::languageForPath)) }.getOrNull()
+        }
+    }
     val green = tgx.green
     val red = tgx.red
     val blue = MaterialTheme.colorScheme.primary
@@ -301,19 +319,35 @@ internal fun DiffText(diff: String, truncatedBytes: Long = 0) {
     ) {
         items(lines.size) { i ->
             val line = lines[i]
-            Text(
-                line.ifEmpty { " " },
-                style = TgxType.mono12,
-                softWrap = false,
-                color = when {
-                    line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ") ||
-                        line.startsWith("index ") -> faint
-                    line.startsWith("@@") -> blue
-                    line.startsWith("+") -> green
-                    line.startsWith("-") -> red
-                    else -> body
-                },
-            )
+            val color = when {
+                line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff ") ||
+                    line.startsWith("index ") -> faint
+                line.startsWith("@@") -> blue
+                line.startsWith("+") -> green
+                line.startsWith("-") -> red
+                else -> body
+            }
+            val code = highlighted?.getOrNull(i)
+            if (code == null || isDiffHeader(line) || line.isEmpty()) {
+                Text(line.ifEmpty { " " }, style = TgxType.mono12, softWrap = false, color = color)
+            } else {
+                val tint = when (color) {
+                    green -> green.copy(alpha = 0.10f)
+                    red -> red.copy(alpha = 0.10f)
+                    else -> Color.Transparent
+                }
+                Text(
+                    remember(code, color) {
+                        AnnotatedString.Builder(code).apply {
+                            addStyle(SpanStyle(color = color), 0, 1)
+                        }.toAnnotatedString()
+                    },
+                    style = TgxType.mono12,
+                    softWrap = false,
+                    color = body,
+                    modifier = Modifier.background(tint),
+                )
+            }
         }
         if (truncatedBytes > 0) {
             item { Text("… $truncatedBytes more bytes not shown", style = TgxType.mono12, color = faint) }
