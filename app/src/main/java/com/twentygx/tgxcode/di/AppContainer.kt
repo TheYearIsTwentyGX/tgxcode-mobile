@@ -5,6 +5,9 @@ import com.twentygx.tgxcode.data.attach.AttachmentSource
 import com.twentygx.tgxcode.data.attach.ChatImageCache
 import com.twentygx.tgxcode.data.attach.Uploader
 import com.twentygx.tgxcode.data.background.BackgroundHealth
+import com.twentygx.tgxcode.data.compose.ComposerStore
+import com.twentygx.tgxcode.data.compose.DataStoreComposerPersistence
+import com.twentygx.tgxcode.data.compose.Outbox
 import com.twentygx.tgxcode.data.install.PhoneInstaller
 import com.twentygx.tgxcode.data.net.BridgeApi
 import com.twentygx.tgxcode.data.net.BridgeClients
@@ -91,6 +94,30 @@ class AppContainer(context: Context) {
     val background = BackgroundHealth(
         appContext, repository, phoneInstalls, settings, stayConnected, clients.streamPulse, appScope,
         onNetworkChanged = ::onNetworkChanged,
+    )
+
+    /** Each session's unsent draft, and the messages waiting for the bridge. */
+    val composer = ComposerStore(DataStoreComposerPersistence(appContext), appScope)
+
+    /** Sends [composer]'s queue as soon as the bridge is reachable again. */
+    val outbox = Outbox(
+        store = composer,
+        deliver = { item ->
+            repository.deliver(
+                sessionId = item.sessionId,
+                text = item.text,
+                mode = item.mode,
+                model = item.model,
+                effort = item.effort,
+                attachments = item.attachments,
+            )
+        },
+        connection = repository.connection,
+        scope = appScope,
+        onReturned = { item, why ->
+            val title = repository.titleOf(item.sessionId) ?: "a session"
+            repository.report("A queued message to $title did not send: $why. It's back in the draft.", isError = true)
+        },
     )
 
     /** Reads picked files off the phone. */

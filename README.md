@@ -842,7 +842,7 @@ That leaves **Sessions · Tasks · New**.
 
 ## Deliberate divergences from `/m`
 
-Everything else is parity. These four are improvements, and each fixes a real edge:
+Everything else is parity. These are improvements, and each fixes a real edge:
 
 - **An expanded tool stays expanded when its result arrives.** `patchTool` in the web
   client replaces the DOM node wholesale, so a tool collapses at exactly the moment you
@@ -856,6 +856,17 @@ Everything else is parity. These four are improvements, and each fixes a real ed
   is not a nicety: closing it, as `/m` does, makes the bridge stop counting a viewer and
   auto-deny every ask. See *When the network will not carry a stream* above, along with
   the three smaller differences in that mode.
+- **Drafts are kept per session, on disk.** Opening another session, or the process
+  dying, used to lose what was in the composer. Text and uploaded files now go to a
+  DataStore file of their own (`data/compose/`, excluded from backups like the rest).
+  Drafts older than 30 days are dropped, and at most 50 are kept.
+- **A send that never reached the bridge waits in an outbox.** It is sent once the
+  connection is Live or Polling again, oldest first, even if no screen is open. Only a
+  failure that proves the request never left the phone is queued: connection refused,
+  unknown host, no route. The send route has no idempotency key, so a timeout that
+  might have been delivered is handed back instead. A queued message the bridge then
+  refuses goes back into its session's draft. The strip above the composer has **Retry
+  now** and **Edit**, which takes the newest one back into the box.
 
 ## Not in scope
 

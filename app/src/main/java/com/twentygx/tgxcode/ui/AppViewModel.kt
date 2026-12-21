@@ -48,6 +48,15 @@ import com.twentygx.tgxcode.ui.sessions.PrSheetState
 import com.twentygx.tgxcode.ui.settings.ProbeResult
 import com.twentygx.tgxcode.ui.settings.SettingsUiState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import com.twentygx.tgxcode.data.compose.OutboxItem
+import com.twentygx.tgxcode.data.compose.SavedFile
+import com.twentygx.tgxcode.data.repo.Delivery
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,8 +72,10 @@ import kotlinx.coroutines.launch
  * The screens are small and share nearly all their state, so splitting this per
  * screen would mean five objects all reaching into the same repository. The
  * repository owns everything durable; this owns only what dies with the UI —
- * drafts, which tool rows are open, which buttons are mid-flight.
+ * which tool rows are open, which buttons are mid-flight. The composer is held here
+ * too, but written through to [AppContainer.composer] so a draft outlives it.
  */
+@OptIn(FlowPreview::class)
 class AppViewModel(
     private val container: AppContainer,
 ) : ViewModel() {
@@ -108,6 +119,22 @@ class AppViewModel(
     val staged: StateFlow<List<StagedFile>> = _staged.asStateFlow()
 
     private var nextStagedId = 0L
+
+    /**
+     * The session whose draft the composer holds, so edits are saved under the right
+     * id. Null while [open] swaps one draft for the next, which keeps the half-swapped
+     * composer from being saved over either of them.
+     */
+    @Volatile
+    private var composerSession: String? = null
+
+    private val composerStore = container.composer
+    private val outboxQueue = container.outbox
+
+    /** Every message waiting for the bridge; the screen filters for its own session. */
+    val outbox: StateFlow<List<OutboxItem>> = composerStore.state
+        .map { it.outbox }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Answering asks, shared with the bubble so both go one way. */
     val asks = com.twentygx.tgxcode.ui.conversation.AskAnswers(repo, container.sudoDevices, viewModelScope)
@@ -192,6 +219,23 @@ class AppViewModel(
                 _now.value = System.currentTimeMillis()
                 delay(30_000)
             }
+        }
+        // Keep the composer on disk: a draft survives the process dying, and opening
+        // another session. Debounced, because this runs on every keystroke.
+        viewModelScope.launch {
+            combine(_draft, _staged) { text, files -> text to files }
+                .debounce(DRAFT_SAVE_DEBOUNCE_MILLIS)
+                .collect { (text, files) -> saveComposer(text, files) }
+        }
+        // A queued message that is handed back for the session on screen goes into its
+        // composer, not into a saved draft that the composer would then write over.
+        outboxQueue.claim = claim@{ item ->
+            if (item.sessionId != composerSession) return@claim false
+            _draft.value = listOf(_draft.value.trim(), item.text.trim()).filter { it.isNotEmpty() }.joinToString("\n\n")
+            _staged.value = _staged.value + item.attachments.map { ref ->
+                StagedFile(nextStagedId++, "", ref.name, null, ref.mediaType, StageState.Ready(ref))
+            }
+            true
         }
         // Re-evaluate whenever the stored config appears, changes or is cleared.
         viewModelScope.launch {
@@ -294,10 +338,20 @@ class AppViewModel(
 
     fun open(sessionId: String) = viewModelScope.launch {
         expandedTools.clear()
-        _draft.value = ""
-        // An upload still in flight for the last session lands nowhere: its chip's id
-        // is gone from this list, and the file it wrote is harmless on disk.
-        _staged.value = emptyList()
+        // Put the last session's draft away now rather than after the debounce, then
+        // stop saving until this one's is in the box.
+        if (composerSession != sessionId) {
+            saveComposer(_draft.value, _staged.value)
+            composerSession = null
+            // An upload still in flight for the last session lands nowhere: its chip's
+            // id is gone from this list, and the file it wrote is harmless on disk.
+            val saved = composerStore.draft(sessionId)
+            _draft.value = saved?.text.orEmpty()
+            _staged.value = saved?.files.orEmpty().map {
+                StagedFile(nextStagedId++, it.uri, it.name, it.size, it.mediaType, StageState.Ready(it.ref))
+            }
+            composerSession = sessionId
+        }
         _slash.value = emptyList()
         // A branch was about the session it was armed on, and would be a surprise
         // waiting on the next one opened.
@@ -449,21 +503,43 @@ class AppViewModel(
                 return@launch
             }
 
-            val restored = repo.send(
-                sessionId = sessionId,
-                text = text,
-                mode = mode,
-                model = modelFor(sessionId),
-                effort = effortFor(sessionId),
-                fromUuid = branch?.uuid,
-                attachments = refs,
-            )
-            if (restored != null) {
-                restoreComposer(restored, files)
-            } else {
-                // Sent: the copy is being made, and `session-forked` takes us there.
-                if (branch != null) _branch.value = null
-                picks.intValue++
+            val model = modelFor(sessionId)
+            val effort = effortFor(sessionId)
+            // Behind messages already waiting, so they arrive in the order written.
+            if (branch == null && outbox.value.any { it.sessionId == sessionId }) {
+                composerStore.enqueue(sessionId, text, mode, model, effort, refs)
+                outboxQueue.flush()
+                _sending.value = false
+                return@launch
+            }
+            when (
+                val outcome = repo.deliver(
+                    sessionId = sessionId,
+                    text = text,
+                    mode = mode,
+                    model = model,
+                    effort = effort,
+                    fromUuid = branch?.uuid,
+                    attachments = refs,
+                )
+            ) {
+                Delivery.Sent -> {
+                    // Sent: the copy is being made, and `session-forked` takes us there.
+                    if (branch != null) _branch.value = null
+                    picks.intValue++
+                }
+                is Delivery.Failed -> when {
+                    // Never left the phone: keep it and send it when the bridge is back.
+                    // Not a branch, which is about the transcript as it stands now.
+                    outcome.unreached && branch == null -> {
+                        composerStore.enqueue(sessionId, text, mode, model, effort, refs)
+                        repo.report("Can't reach the bridge. It will send when the connection is back.")
+                    }
+                    else -> {
+                        restoreComposer(text, files)
+                        repo.report("Did not send: ${outcome.why}", isError = true)
+                    }
+                }
             }
             _sending.value = false
         }
@@ -473,6 +549,23 @@ class AppViewModel(
         _draft.value = text
         _staged.value = files + _staged.value
     }
+
+    private suspend fun saveComposer(text: String, files: List<StagedFile>) {
+        val sessionId = composerSession ?: return
+        val kept = files.mapNotNull { f ->
+            (f.state as? StageState.Ready)?.let { SavedFile(f.uri, f.name, f.size, f.mediaType, it.ref) }
+        }
+        composerStore.saveDraft(sessionId, text, kept)
+    }
+
+    /** The outbox strip's Retry now. */
+    fun retryOutbox() = viewModelScope.launch {
+        repo.reconnect()
+        outboxQueue.flush()
+    }
+
+    /** The outbox strip's Edit: take a waiting message back into the composer. */
+    fun editQueued(item: OutboxItem) = viewModelScope.launch { outboxQueue.giveBack(item) }
 
     /** Stage what the picker returned and start uploading each to [sessionId]. */
     fun attach(sessionId: String, uris: List<Uri>) {
@@ -1371,6 +1464,7 @@ class AppViewModel(
     }
 
     override fun onCleared() {
+        outboxQueue.claim = null
         onStop()
         super.onCleared()
     }
@@ -1470,3 +1564,6 @@ data class BranchFrom(
 
 /** [count] background tasks would stop if [sessionId]'s process were restarted. */
 data class RestartConfirm(val sessionId: String, val count: Int)
+
+/** How long typing must pause before the composer is written to disk. */
+private const val DRAFT_SAVE_DEBOUNCE_MILLIS = 400L
