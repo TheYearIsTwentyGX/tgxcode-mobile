@@ -55,6 +55,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -210,6 +212,42 @@ class BridgeRepository(
 
     private val _sessions = MutableStateFlow<List<SessionSummary>>(emptyList())
     val sessions: StateFlow<List<SessionSummary>> = _sessions.asStateFlow()
+
+    /**
+     * When [sessions] or [board] came from the cold-start snapshot rather than the
+     * bridge: the epoch millis it was saved at. Null once fresh data has replaced both,
+     * and null throughout when there was nothing cached to show.
+     */
+    private val _cachedAt = MutableStateFlow<Long?>(null)
+    val cachedAt: StateFlow<Long?> = _cachedAt.asStateFlow()
+
+    /**
+     * Guards the hand-over from the snapshot to the network, and nothing else.
+     *
+     * A plain monitor rather than [lock]: nothing inside it suspends, and [lock] is the
+     * stream's — holding it here would queue a seed behind a whole reconnect. Writers
+     * run on several threads (the app scope is `Dispatchers.Default`), so "has fresh
+     * data landed?" and the write it decides must be one step, or a seed reading
+     * `false` could land just after a fresh list and paint over it.
+     */
+    private val freshness = Any()
+
+    /** Whether [_sessions] / [_board] hold the bridge's answer rather than nothing or a cache. Guarded by [freshness]. */
+    private var sessionsFresh = false
+    private var boardFresh = false
+
+    /** Both fresh: what the snapshot keeper saves from. */
+    private val _fresh = MutableStateFlow(false)
+
+    /**
+     * The sessions list and the board, whenever both are the bridge's own answer — null
+     * while either is still cached or not yet read, so a snapshot is only ever written
+     * from data the bridge actually sent.
+     */
+    val freshData: Flow<Pair<List<SessionSummary>, Overview>?> =
+        combine(_fresh, _sessions, _board) { fresh, sessions, board ->
+            if (fresh && board != null) sessions to board else null
+        }
 
     private val _conversation = MutableStateFlow<Conversation?>(null)
     val conversation: StateFlow<Conversation?> = _conversation.asStateFlow()
@@ -1150,9 +1188,64 @@ class BridgeRepository(
      * Kept honest in the other direction too: a real change must still emit, because
      * `BridgeService` reconciles notifications off this flow and nothing else.
      */
-    private fun publishBoard(board: Overview) {
-        if (_board.value?.copy(at = null) == board.copy(at = null)) return
-        _board.value = board
+    private fun publishBoard(board: Overview) = synchronized(freshness) {
+        // A cached board is replaced whatever it says: one equal to the fresh answer
+        // still has to be *marked* fresh, or the cached line would never come down.
+        val replacingCache = !boardFresh
+        boardFresh = true
+        if (replacingCache || _board.value?.copy(at = null) != board.copy(at = null)) {
+            _board.value = board
+        }
+        settleFreshness()
+    }
+
+    // ------------------------------------------------------------------ snapshot
+
+    /**
+     * Paint from a snapshot, but only what the bridge has not already answered.
+     *
+     * Each half is decided on its own: a fresh sessions list that beat the seed stays,
+     * and a cached board may still fill the top of the screen beside it. The snapshot's
+     * board is expected [read-only][SnapshotRules.readOnly] and is made so again here,
+     * since this is the last door before the screen.
+     *
+     * @return whether anything from the snapshot was shown.
+     */
+    fun seed(snapshot: SessionSnapshot): Boolean = synchronized(freshness) {
+        var seeded = false
+        if (!sessionsFresh) {
+            _sessions.value = snapshot.sessions
+            seeded = true
+        }
+        if (!boardFresh && snapshot.board != null) {
+            _board.value = SnapshotRules.readOnly(snapshot.board)
+            seeded = true
+        }
+        if (seeded) _cachedAt.value = snapshot.savedAt
+        seeded
+    }
+
+    /**
+     * Forget the sessions and board in memory: they belong to a bridge this phone is no
+     * longer paired with. On an origin change or "Forget this bridge", so the next
+     * bridge's screen starts blank (or from its own snapshot) rather than from the last
+     * one's list.
+     */
+    fun dropData() = synchronized(freshness) {
+        sessionsFresh = false
+        boardFresh = false
+        _fresh.value = false
+        _cachedAt.value = null
+        _sessions.value = emptyList()
+        _board.value = null
+    }
+
+    /** Called under [freshness] after a fresh write: once both halves are fresh, the cache is gone. */
+    private fun settleFreshness() {
+        if (sessionsFresh && boardFresh) {
+            _cachedAt.value = null
+            _fresh.value = true
+        }
     }
 
     /**
@@ -1370,7 +1463,11 @@ class BridgeRepository(
     suspend fun loadSessions() {
         when (val result = api.sessions()) {
             is ApiResult.Ok -> {
-                _sessions.value = result.value.sessions
+                synchronized(freshness) {
+                    _sessions.value = result.value.sessions
+                    sessionsFresh = true
+                    settleFreshness()
+                }
                 setPaired(true)
             }
             else -> if (result.refusesUs) setAuth(result)

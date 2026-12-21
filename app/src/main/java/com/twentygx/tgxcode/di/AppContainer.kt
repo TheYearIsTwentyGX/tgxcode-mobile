@@ -14,6 +14,8 @@ import com.twentygx.tgxcode.data.net.BridgeClients
 import com.twentygx.tgxcode.data.net.BridgeConfig
 import com.twentygx.tgxcode.data.net.BridgeSse
 import com.twentygx.tgxcode.data.repo.BridgeRepository
+import com.twentygx.tgxcode.data.repo.FileSnapshotPersistence
+import com.twentygx.tgxcode.data.repo.SnapshotKeeper
 import com.twentygx.tgxcode.data.repo.OrchestratorStore
 import com.twentygx.tgxcode.data.repo.StatusStore
 import com.twentygx.tgxcode.data.repo.WorkspaceStore
@@ -66,6 +68,17 @@ class AppContainer(context: Context) {
     private val sse = BridgeSse(clients, configProvider = { config.value })
 
     val repository = BridgeRepository(api, sse, appScope)
+
+    /**
+     * The cold-start paint: [repository]'s sessions and board from the last run, until
+     * the bridge answers. Keyed by the stored origin, deleted with "Forget this bridge".
+     */
+    val snapshots = SnapshotKeeper(
+        repository,
+        FileSnapshotPersistence(java.io.File(appContext.filesDir, "snapshot/sessions.json")),
+        origins = settings.origin,
+        scope = appScope,
+    ).also { it.start() }
 
     /** Quota and the notification log — account-wide, hung off [repository]'s fan-out. */
     val status = StatusStore(api, repository, appScope)
