@@ -129,7 +129,14 @@ val ConnState.isRefused: Boolean
     get() = this == ConnState.NotPaired || this == ConnState.AccessDenied
 
 /** Something worth a toast. */
-data class UserMessage(val text: String, val isError: Boolean = false)
+data class UserMessage(
+    val text: String,
+    val isError: Boolean = false,
+    /** A button on the snackbar, e.g. "Undo". Null for a plain message. */
+    val actionLabel: String? = null,
+    /** Run when [actionLabel] is tapped. Never run if the snackbar times out. */
+    val onAction: (suspend () -> Unit)? = null,
+)
 
 /**
  * Where "Load earlier" should start: the offset of the [count]th turn of yours above the
@@ -324,6 +331,11 @@ class BridgeRepository(
      */
     suspend fun report(text: String, isError: Boolean = false) {
         _messages.emit(UserMessage(text, isError))
+    }
+
+    /** [report] with a button, for the one thing the user may want to take back. */
+    suspend fun reportWithAction(text: String, actionLabel: String, onAction: suspend () -> Unit) {
+        _messages.emit(UserMessage(text, actionLabel = actionLabel, onAction = onAction))
     }
 
     /** Best title we know for a session, for a notification headline. */

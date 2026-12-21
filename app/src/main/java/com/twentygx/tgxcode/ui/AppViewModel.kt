@@ -45,6 +45,7 @@ import com.twentygx.tgxcode.service.InstallNotifications
 import com.twentygx.tgxcode.ui.newsession.NewProjectForm
 import com.twentygx.tgxcode.ui.newsession.projectNameProblem
 import com.twentygx.tgxcode.ui.sessions.PrSheetState
+import com.twentygx.tgxcode.ui.sessions.archivedMessage
 import com.twentygx.tgxcode.ui.settings.ProbeResult
 import com.twentygx.tgxcode.ui.settings.SettingsUiState
 import kotlinx.coroutines.delay
@@ -1283,8 +1284,22 @@ class AppViewModel(
         repo.setFlags(session.sessionId, FlagsRequest(pinned = pinned))
     }
 
+    /**
+     * Archiving offers Undo, which is just the unarchive. Un-archiving does not offer
+     * an undo of its own — the row has left the Archived view, and archiving it again
+     * is one swipe.
+     *
+     * Undo is only offered once the write has landed: [BridgeRepository.setFlags]
+     * answers false and says why itself when it did not, and "Archived" over a row
+     * that is still there would be a lie.
+     */
     fun setArchived(session: SessionSummary, archived: Boolean) = viewModelScope.launch {
-        repo.setFlags(session.sessionId, FlagsRequest(archived = archived))
+        val done = repo.setFlags(session.sessionId, FlagsRequest(archived = archived))
+        if (done && archived) {
+            repo.reportWithAction(archivedMessage(session.displayTitle), "Undo") {
+                repo.setFlags(session.sessionId, FlagsRequest(archived = false))
+            }
+        }
     }
 
     /** A blank name clears the one given here, and the transcript's title shows again. */
@@ -1292,6 +1307,7 @@ class AppViewModel(
         repo.setFlags(session.sessionId, FlagsRequest(title = title.trim()))
     }
 
+    /** No Undo: the bridge's `DELETE` is a hard delete and nothing restores a transcript. */
     fun deleteSession(session: SessionSummary) = viewModelScope.launch {
         if (repo.deleteSession(session.sessionId)) repo.report("Deleted “${session.displayTitle}”")
     }
