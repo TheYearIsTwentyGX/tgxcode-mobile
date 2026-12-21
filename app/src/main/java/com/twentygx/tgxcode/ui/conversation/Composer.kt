@@ -48,8 +48,10 @@ import com.twentygx.tgxcode.data.model.Snippet
 import com.twentygx.tgxcode.data.model.SnippetGroup
 import com.twentygx.tgxcode.data.repo.fillSnippet
 import com.twentygx.tgxcode.data.repo.insertSnippet
+import com.twentygx.tgxcode.ui.common.DictationButton
 import com.twentygx.tgxcode.ui.common.effortOptions
 import com.twentygx.tgxcode.ui.common.modelOptions
+import com.twentygx.tgxcode.ui.common.rememberDictation
 import com.twentygx.tgxcode.ui.theme.TgxType
 import com.twentygx.tgxcode.ui.theme.Metrics
 import com.twentygx.tgxcode.ui.theme.Pill
@@ -218,6 +220,18 @@ fun Composer(
     LaunchedEffect(text) {
         if (text != field.text) field = TextFieldValue(text, TextRange(text.length))
     }
+    // Dictation writes into the box as the person speaks. Its edits go through the same
+    // two lines as typing, so the ViewModel's draft is kept up to date as words arrive.
+    val dictation = rememberDictation { dictated, caret ->
+        field = TextFieldValue(dictated, TextRange(caret))
+        onTextChanged(dictated)
+    }
+    // A send ends dictation first: the phrase heard so far is already in the box and goes
+    // with the message, and a late result must not land in the empty box that follows.
+    fun send() {
+        dictation.cancel()
+        onSend()
+    }
     var pickingSnippets by remember { mutableStateOf(false) }
     var filling by remember { mutableStateOf<Snippet?>(null) }
     var scheduling by remember { mutableStateOf(false) }
@@ -241,7 +255,7 @@ fun Composer(
         onTextChanged(next)
         if (snippet.autoSubmit) {
             snippet.permissionMode?.let(onModeChanged)
-            onSend()
+            send()
         }
     }
 
@@ -263,6 +277,7 @@ fun Composer(
                 "${SessionChoices.label(it.model.orEmpty())} · ${SessionChoices.label(it.effort.orEmpty())}"
         },
         stagingNote(controls.attachments),
+        dictation.state.status,
     ).joinToString(" · ")
 
     Column(
@@ -402,6 +417,8 @@ fun Composer(
             OutlinedTextField(
                 value = field,
                 onValueChange = {
+                    // Typing over a dictation takes the box back; the caret moving does not.
+                    if (it.text != field.text) dictation.cancel()
                     field = it
                     if (it.text != text) onTextChanged(it.text)
                 },
@@ -411,6 +428,17 @@ fun Composer(
                 placeholder = { Text(if (controls.branchBanner != null) "Edited message" else "Message") },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.Lg),
                 textStyle = MaterialTheme.typography.bodyMedium,
+                trailingIcon = if (dictation.available) {
+                    {
+                        DictationButton(
+                            dictation = dictation,
+                            text = field.text,
+                            selection = field.selection.min until field.selection.max,
+                        )
+                    }
+                } else {
+                    null
+                },
             )
             // A Box rather than an IconButton, for the long press: Send later lives
             // there, as on the desktop's send menu, out of the way of the plain tap.
@@ -423,7 +451,7 @@ fun Composer(
                     .background(if (canSend) tgx.blueDeep else tgx.s4)
                     .combinedClickable(
                         enabled = canSend,
-                        onClick = onSend,
+                        onClick = ::send,
                         onLongClick = controls.onScheduleSend?.let {
                             {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
