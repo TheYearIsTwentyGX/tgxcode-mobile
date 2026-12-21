@@ -131,6 +131,8 @@ fun TgxCodeRoot(
     deepLinkSessionId: String? = null,
     pairingLink: String? = null,
     openInstalls: Boolean = false,
+    openSessionsTab: Boolean = false,
+    onSessionsTabHandled: () -> Unit = {},
     onDeepLinkHandled: () -> Unit = {},
     onInstallsHandled: () -> Unit = {},
     onPairingHandled: () -> Unit = {},
@@ -254,6 +256,15 @@ fun TgxCodeRoot(
         deepLinkSessionId?.let {
             nav.navigate(Conversation(it))
             onDeepLinkHandled()
+        }
+    }
+
+    // From the home-screen widget's "Needs you": the Sessions tab, with the needs-you
+    // cards at the top of it.
+    LaunchedEffect(openSessionsTab) {
+        if (openSessionsTab) {
+            nav.navigateTab(Sessions)
+            onSessionsTabHandled()
         }
     }
 
