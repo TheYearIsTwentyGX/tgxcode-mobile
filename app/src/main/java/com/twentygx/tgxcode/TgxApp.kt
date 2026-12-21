@@ -16,5 +16,6 @@ class TgxApp : Application() {
         // Here and not behind the UI: an install has to be able to arrive with no
         // activity ever created in this process.
         container.background.start()
+        container.widget.start()
     }
 }

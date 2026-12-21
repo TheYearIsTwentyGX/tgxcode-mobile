@@ -16,4 +16,8 @@
     <string name="channel_installs_desc">An app sent from the desktop is waiting for a tap, or for permission to install apps.</string>
     <string name="channel_install_results_name">Install results</string>
     <string name="channel_install_results_desc">An app sent from the desktop was installed, or could not be.</string>
+
+    <!-- Home-screen widget -->
+    <string name="widget_name">TGXCode</string>
+    <string name="widget_description">How many sessions need you, and what is working.</string>
 </resources>

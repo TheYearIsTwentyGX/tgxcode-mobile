@@ -19,6 +19,7 @@ import com.twentygx.tgxcode.data.repo.StatusStore
 import com.twentygx.tgxcode.data.repo.WorkspaceStore
 import com.twentygx.tgxcode.data.settings.SettingsStore
 import com.twentygx.tgxcode.data.settings.SudoKeyCipher
+import com.twentygx.tgxcode.widget.WidgetFeeder
 import com.twentygx.tgxcode.data.sudo.PrefsSlot
 import com.twentygx.tgxcode.data.sudo.SudoDevices
 import com.twentygx.tgxcode.data.sudo.SudoKeyStore
@@ -95,6 +96,9 @@ class AppContainer(context: Context) {
         appContext, repository, phoneInstalls, settings, stayConnected, clients.streamPulse, appScope,
         onNetworkChanged = ::onNetworkChanged,
     )
+
+    /** Feeds the home-screen widget from [repository]; see [WidgetFeeder]. */
+    val widget = WidgetFeeder(appContext, repository, appScope)
 
     /** Each session's unsent draft, and the messages waiting for the bridge. */
     val composer = ComposerStore(DataStoreComposerPersistence(appContext), appScope)

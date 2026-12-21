@@ -114,6 +114,8 @@
                 <data android:scheme="tgxcode" android:host="session" />
                 <!-- The Installs screen, from an install notification. -->
                 <data android:scheme="tgxcode" android:host="installs" />
+                <!-- The Sessions tab, from the home-screen widget's "Needs you". -->
+                <data android:scheme="tgxcode" android:host="sessions" />
             </intent-filter>
         </activity>
 
@@ -185,6 +187,22 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+
+        <!--
+          The home-screen widget. Exported because the launcher sends it APPWIDGET_UPDATE.
+          Kept from R8 by the manifest itself; see widget/TgxWidget.kt.
+        -->
+        <receiver
+            android:name=".widget.TgxWidgetReceiver"
+            android:label="@string/widget_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tgx_widget_info" />
+        </receiver>
 
         <receiver
             android:name=".service.BootReceiver"
