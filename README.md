@@ -221,6 +221,29 @@ in one session share a notification id, so a reused intent would answer the
 *previous* `requestId`. Each action uses `requestCode = (requestId + decision).hashCode()`
 with `FLAG_UPDATE_CURRENT`.
 
+## Ask notifications are grouped, and held back for the open card
+
+**One stack per session.** A permission ask, a sudo ask and a secret ask for one session
+share a group (`NotifyRules.groupKey`). From two up, a summary names the session ("N
+things need you"), so the shade shows one stack rather than separate cards. The summary
+is silent; the cards alert. A lone card has no summary.
+
+**Held back while you're looking at it.** An ask for the conversation on screen, with the
+app in the foreground, gets no notification: its card is already there. It is *held*, not
+dropped. It stays pending in the service, and is posted the moment the app goes to the
+background or you leave that conversation. `Presence` tracks both. Foreground is
+`ProcessLifecycleOwner`. The open conversation is the conversation *screen* coming and
+going, not `BridgeRepository.conversation`, because leaving by the system back gesture
+does not close that, and it would keep holding asks back from the sessions list. A
+conversation open in a bubble does not count as on screen.
+
+**Turns ending** (Settings › Notify me). *Asks and failures only* is the default: a turn
+that ends in `runner-status` `error` is notified, on the Activity channel, for any session
+not on screen. *Also when a turn finishes* adds busy → idle. Only a transition seen live
+counts, so connecting to a session that is already idle says nothing. A turn you asked to
+be told about ("tell me when this ends") still arrives as a requested notification, so in
+the second mode it can arrive alongside the plain one.
+
 ## Requested notifications are one conversation
 
 A notification you asked an agent for (a `type: "requested"` row) goes into a single

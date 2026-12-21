@@ -58,6 +58,7 @@ class SettingsStore(private val context: Context) {
         val HAPTIC_TICK = booleanPreferencesKey("haptic_tick")
         /** The newest requested notification shown, epoch millis: the catch-up's watermark. */
         val REQUESTED_SEEN_AT = longPreferencesKey("requested_seen_at")
+        val NOTIFY_MODE = stringPreferencesKey("notify_mode")
     }
 
     /**
@@ -76,6 +77,13 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setHapticTick(on: Boolean) {
         context.dataStore.edit { it[Keys.HAPTIC_TICK] = on }
+    }
+
+    /** Whether a turn finishing is notified too, beyond asks and failures. See [NotifyMode]. */
+    val notifyMode: Flow<NotifyMode> = context.dataStore.data.map { NotifyMode.from(it[Keys.NOTIFY_MODE]) }
+
+    suspend fun setNotifyMode(mode: NotifyMode) {
+        context.dataStore.edit { it[Keys.NOTIFY_MODE] = mode.stored }
     }
 
     val config: Flow<BridgeConfig?> = context.dataStore.data.map { prefs ->

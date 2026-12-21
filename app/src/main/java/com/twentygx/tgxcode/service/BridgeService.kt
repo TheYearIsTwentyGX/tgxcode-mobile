@@ -15,6 +15,7 @@ import com.twentygx.tgxcode.data.background.BackgroundRules
 import com.twentygx.tgxcode.data.model.Ask
 import com.twentygx.tgxcode.data.model.AskKind
 import com.twentygx.tgxcode.data.model.Overview
+import com.twentygx.tgxcode.data.model.RunnerState
 import com.twentygx.tgxcode.data.model.SecretAsk
 import com.twentygx.tgxcode.data.model.SudoAsk
 import com.twentygx.tgxcode.data.model.StreamEvent
@@ -28,6 +29,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 
@@ -69,6 +72,117 @@ class BridgeService : Service() {
 
     /** Secret asks with a notification up, by session. */
     private val secretShown = mutableMapOf<String, SecretAsk>()
+
+    private enum class Kind { Ask, Sudo, Secret }
+
+    /** An ask pending whose notification is not up, because its conversation is on screen. */
+    private data class Held(val kind: Kind, val sessionId: String)
+
+    /**
+     * Asks held back by [NotifyRules.shouldPostAsk]. They stay in [shown], [sudoShown] and
+     * [secretShown] as pending, so [releaseHeld] can post them the moment the user is no
+     * longer looking at the card, and the board's reconciliation does not post them early.
+     */
+    private val held = mutableSetOf<Held>()
+
+    /** The last runner state heard per session, so a turn ending is seen as a transition. */
+    private val lastRunner = mutableMapOf<String, RunnerState>()
+
+    /**
+     * Whether an ask for [sessionId] may have a notification now. Read from [Presence] at
+     * the moment of posting; [releaseHeld] re-asks whenever it changes.
+     */
+    private fun mayPost(sessionId: String): Boolean =
+        NotifyRules.shouldPostAsk(Presence.foreground.value, Presence.openSession.value, sessionId)
+
+    private fun postAsk(repo: BridgeRepository, ask: Ask, quiet: Boolean) {
+        val id = ask.sessionId ?: return
+        if (mayPost(id)) {
+            held -= Held(Kind.Ask, id)
+            AskNotifications.show(this, ask, repo.titleOf(id), quiet)
+        } else {
+            // The card is up in front of the user. Take down any older notification too:
+            // it would offer an answer to an ask that has been replaced.
+            held += Held(Kind.Ask, id)
+            AskNotifications.cancel(this, id)
+        }
+        syncSummary(repo, id)
+    }
+
+    private fun postSudo(repo: BridgeRepository, ask: SudoAsk) {
+        val id = ask.sessionId ?: return
+        if (mayPost(id)) {
+            held -= Held(Kind.Sudo, id)
+            AskNotifications.showSudo(this, ask, repo.titleOf(id))
+        } else {
+            held += Held(Kind.Sudo, id)
+            AskNotifications.cancelSudo(this, id)
+        }
+        syncSummary(repo, id)
+    }
+
+    private fun postSecret(repo: BridgeRepository, ask: SecretAsk) {
+        val id = ask.sessionId ?: return
+        if (mayPost(id)) {
+            held -= Held(Kind.Secret, id)
+            AskNotifications.showSecret(this, ask, repo.titleOf(id))
+        } else {
+            held += Held(Kind.Secret, id)
+            AskNotifications.cancelSecret(this, id)
+        }
+        syncSummary(repo, id)
+    }
+
+    private fun clearAsk(repo: BridgeRepository, id: String) {
+        shown.remove(id)
+        quietShown -= id
+        held -= Held(Kind.Ask, id)
+        AskNotifications.cancel(this, id)
+        syncSummary(repo, id)
+    }
+
+    private fun clearSudo(repo: BridgeRepository, id: String) {
+        sudoShown.remove(id)
+        held -= Held(Kind.Sudo, id)
+        AskNotifications.cancelSudo(this, id)
+        syncSummary(repo, id)
+    }
+
+    private fun clearSecret(repo: BridgeRepository, id: String) {
+        secretShown.remove(id)
+        held -= Held(Kind.Secret, id)
+        AskNotifications.cancelSecret(this, id)
+        syncSummary(repo, id)
+    }
+
+    /** Re-count what is actually up for [sessionId] and raise or take down its group header. */
+    private fun syncSummary(repo: BridgeRepository, sessionId: String) {
+        fun up(kind: Kind, pending: Boolean) = if (pending && Held(kind, sessionId) !in held) 1 else 0
+        val count = up(Kind.Ask, sessionId in shown) +
+            up(Kind.Sudo, sessionId in sudoShown) +
+            up(Kind.Secret, sessionId in secretShown)
+        AskNotifications.syncSummary(this, sessionId, repo.titleOf(sessionId), count)
+    }
+
+    /**
+     * Post what was held back, once its conversation is no longer in front of the user: the
+     * app went to the background, or another screen is up. An ask answered meanwhile is
+     * already gone from the pending maps.
+     */
+    private fun releaseHeld(repo: BridgeRepository) {
+        for (h in held.toList()) {
+            if (!mayPost(h.sessionId)) continue
+            held -= h
+            when (h.kind) {
+                Kind.Ask -> shown[h.sessionId]?.let {
+                    AskNotifications.show(this, it, repo.titleOf(h.sessionId), h.sessionId in quietShown)
+                }
+                Kind.Sudo -> sudoShown[h.sessionId]?.let { AskNotifications.showSudo(this, it, repo.titleOf(h.sessionId)) }
+                Kind.Secret -> secretShown[h.sessionId]?.let { AskNotifications.showSecret(this, it, repo.titleOf(h.sessionId)) }
+            }
+            syncSummary(repo, h.sessionId)
+        }
+    }
 
     /**
      * Whether a fresh ask on [sessionId] is its orchestrator's to answer. The board says
@@ -117,7 +231,9 @@ class BridgeService : Service() {
         }
         _running.value = true
 
-        val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        // One thread at a time: the watchers below share the maps above, and the held-back
+        // bookkeeping needs a release and a fresh ask never to interleave.
+        val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
         scope = serviceScope
         lease = app.container.repository.acquire()
         Tgx.d("service started")
@@ -126,6 +242,11 @@ class BridgeService : Service() {
             launch { watchConnection(app) }
             launch { watchAsks(app) }
             launch { watchStalls(app) }
+            launch { watchTurns(app) }
+            launch {
+                combine(Presence.foreground, Presence.openSession) { f, o -> f to o }
+                    .collect { releaseHeld(app.container.repository) }
+            }
             launch {
                 val c = app.container
                 RequestedNotifier(this@BridgeService, c.repository, c.api, c.settings) { c.status.projectColors.value }.run()
@@ -219,41 +340,31 @@ class BridgeService : Service() {
                         shown[id] = ask
                         val quiet = carried(repo, id)
                         if (quiet) quietShown += id else quietShown -= id
-                        AskNotifications.show(context, ask, repo.titleOf(id), quiet)
+                        postAsk(repo, ask, quiet)
                     }
-                    is StreamEvent.PermissionResolved -> {
-                        shown.remove(event.sessionId)
-                        quietShown -= event.sessionId
-                        AskNotifications.cancel(context, event.sessionId)
-                    }
+                    is StreamEvent.PermissionResolved -> clearAsk(repo, event.sessionId)
                     // Never quiet: an orchestrator has no password to give.
                     is StreamEvent.SudoAsked -> {
                         val ask = event.ask
                         val id = ask.sessionId ?: return@collect
                         sudoShown[id] = ask
-                        AskNotifications.showSudo(context, ask, repo.titleOf(id))
+                        postSudo(repo, ask)
                     }
                     is StreamEvent.SudoResolved -> {
                         val id = event.sessionId ?: return@collect
                         // By id: a wrong password's retry is a new ask, already up.
-                        if (sudoShown[id]?.id == event.id) {
-                            sudoShown.remove(id)
-                            AskNotifications.cancelSudo(context, id)
-                        }
+                        if (sudoShown[id]?.id == event.id) clearSudo(repo, id)
                     }
                     // Never quiet either: an orchestrator is never asked for a secret.
                     is StreamEvent.SecretAsked -> {
                         val ask = event.ask
                         val id = ask.sessionId ?: return@collect
                         secretShown[id] = ask
-                        AskNotifications.showSecret(context, ask, repo.titleOf(id))
+                        postSecret(repo, ask)
                     }
                     is StreamEvent.SecretResolved -> {
                         val id = event.sessionId ?: return@collect
-                        if (secretShown[id]?.id == event.id) {
-                            secretShown.remove(id)
-                            AskNotifications.cancelSecret(context, id)
-                        }
+                        if (secretShown[id]?.id == event.id) clearSecret(repo, id)
                     }
                     else -> Unit
                 }
@@ -281,15 +392,12 @@ class BridgeService : Service() {
                 if (shown[sessionId]?.requestId != ask.requestId || louder) {
                     shown[sessionId] = ask
                     if (quiet) quietShown += sessionId else quietShown -= sessionId
-                    AskNotifications.show(context, ask, repo.titleOf(sessionId), quiet)
+                    postAsk(repo, ask, quiet)
                 }
             }
             quietShown.retainAll(blocked.keys)
             // Clear anything that is no longer blocked.
-            for (sessionId in shown.keys - blocked.keys) {
-                AskNotifications.cancel(context, sessionId)
-            }
-            shown.keys.retainAll(blocked.keys)
+            for (sessionId in shown.keys - blocked.keys) clearAsk(repo, sessionId)
         }
     }
 
@@ -305,13 +413,10 @@ class BridgeService : Service() {
             if (sudoShown[card.sessionId]?.id != sudo.id) {
                 val stamped = sudo.copy(sessionId = card.sessionId)
                 sudoShown[card.sessionId] = stamped
-                AskNotifications.showSudo(context, stamped, repo.titleOf(card.sessionId))
+                postSudo(repo, stamped)
             }
         }
-        for (sessionId in sudoShown.keys.filter { cards[it]?.ask == null }) {
-            AskNotifications.cancelSudo(context, sessionId)
-            sudoShown.remove(sessionId)
-        }
+        for (sessionId in sudoShown.keys.filter { cards[it]?.ask == null }) clearSudo(repo, sessionId)
     }
 
     /** [reconcileSudo] for a secret ask, which rides the same slot on the same terms. */
@@ -322,13 +427,10 @@ class BridgeService : Service() {
             if (secretShown[card.sessionId]?.id != secret.id) {
                 val stamped = secret.copy(sessionId = card.sessionId)
                 secretShown[card.sessionId] = stamped
-                AskNotifications.showSecret(context, stamped, repo.titleOf(card.sessionId))
+                postSecret(repo, stamped)
             }
         }
-        for (sessionId in secretShown.keys.filter { cards[it]?.ask == null }) {
-            AskNotifications.cancelSecret(context, sessionId)
-            secretShown.remove(sessionId)
-        }
+        for (sessionId in secretShown.keys.filter { cards[it]?.ask == null }) clearSecret(repo, sessionId)
     }
 
     /** One notification per crossing into stalled; the crossing back takes it down. */
@@ -346,6 +448,30 @@ class BridgeService : Service() {
             } else {
                 AskNotifications.cancelStalled(this, event.sessionId)
             }
+        }
+    }
+
+    /**
+     * A turn ending in a session that is not on screen: failed (always) or finished (when
+     * [NotifyMode.AlsoFinished] is chosen), from `runner-status` going busy → idle or error.
+     * The runner-status stream carries every session's status, so it needs no follow.
+     */
+    private suspend fun watchTurns(app: TgxApp) {
+        val repo = app.container.repository
+        repo.events.collect { event ->
+            if (event !is StreamEvent.RunnerStatusChanged) return@collect
+            val id = event.status.sessionId ?: return@collect
+            val now = event.status.runnerState
+            val prev = lastRunner.put(id, now)
+            // Working again: whatever was said about the last turn is stale.
+            if (now == RunnerState.Busy) AskNotifications.cancelTurn(this, id)
+            val notice = NotifyRules.turnNotice(
+                prev,
+                now,
+                app.container.settings.notifyMode.first(),
+                NotifyRules.onScreen(Presence.foreground.value, Presence.openSession.value, id),
+            ) ?: return@collect
+            AskNotifications.showTurn(this, id, repo.titleOf(id), notice, event.status.error)
         }
     }
 
@@ -388,11 +514,14 @@ class BridgeService : Service() {
         scope?.cancel()
         scope = null
         shown.keys.forEach { AskNotifications.cancel(this, it) }
-        shown.clear()
         sudoShown.keys.forEach { AskNotifications.cancelSudo(this, it) }
-        sudoShown.clear()
         secretShown.keys.forEach { AskNotifications.cancelSecret(this, it) }
+        (shown.keys + sudoShown.keys + secretShown.keys).toSet()
+            .forEach { AskNotifications.syncSummary(this, it, null, 0) }
+        shown.clear()
+        sudoShown.clear()
         secretShown.clear()
+        held.clear()
         super.onDestroy()
     }
 
