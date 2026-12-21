@@ -36,7 +36,7 @@ import com.twentygx.tgxcode.ui.theme.tgx
  * [ConnState.Polling] is drawn as a **ring** rather than a filled dot, matching `/m`.
  * It is a different kind of connected — working, but by asking rather than by being
  * told — and painting it green would make the two-second lag that comes with it read
- * as a bug. It is too small to explain itself, so [DegradedBanner] does that.
+ * as a bug. It is too small to explain itself, so [ConnectionBanner] does that.
  */
 @Composable
 fun ConnectionDot(state: ConnState, modifier: Modifier = Modifier) {
@@ -176,55 +176,5 @@ fun EmptyState(
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
-    }
-}
-
-/** "Connected remotely — host". Raised when the bridge says we are not local. */
-@Composable
-fun RemoteBanner(host: String?, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(tgx.blueTint)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-        Text(
-            "Connected remotely — ${host ?: "this machine"}",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 8.dp),
-        )
-    }
-}
-
-/**
- * Shown instead of [RemoteBanner] when the network will not carry a live stream.
- *
- * Instead of, not as well as: polling only ever happens remotely, and the comment in
- * `TgxCodeRoot` is explicit that exactly one element may own the status-bar inset.
- *
- * It exists because the alternative is worse than an ugly banner. Everything still
- * works in this mode, just a couple of seconds behind — and an unexplained two-second
- * lag reads as a broken app, which is the one impression an honesty indicator is
- * supposed to prevent.
- */
-@Composable
-fun DegradedBanner(modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(tgx.blueTint)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(7.dp).border(2.dp, MaterialTheme.colorScheme.primary, CircleShape))
-        Text(
-            "Live stream isn't getting through — checking every few seconds",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 8.dp),
-        )
     }
 }

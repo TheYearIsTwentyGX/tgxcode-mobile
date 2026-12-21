@@ -65,11 +65,11 @@ import com.twentygx.tgxcode.data.repo.NavCommand
 import com.twentygx.tgxcode.data.repo.appliesIn
 import com.twentygx.tgxcode.data.repo.isRefused
 import com.twentygx.tgxcode.ui.common.ConnectionDot
-import com.twentygx.tgxcode.ui.common.DegradedBanner
+import com.twentygx.tgxcode.ui.common.ConnectionBanner
+import com.twentygx.tgxcode.ui.common.connectionNotice
 import com.twentygx.tgxcode.ui.common.PreviewChips
 import com.twentygx.tgxcode.ui.preview.PreviewScreen
 import com.twentygx.tgxcode.ui.preview.clearPreviewData
-import com.twentygx.tgxcode.ui.common.RemoteBanner
 import com.twentygx.tgxcode.ui.conversation.ImagesSheet
 import com.twentygx.tgxcode.ui.conversation.ComposerControls
 import com.twentygx.tgxcode.ui.conversation.ChangesSheet
@@ -340,34 +340,33 @@ fun TgxCodeRoot(
             topBar = topBar@{
                 // The preview draws a bar of its own, and the page wants the height.
                 if (onPreview) return@topBar
-                val remote = health?.remote == true
-                // Degraded outranks remote rather than stacking with it: polling only
-                // happens remotely, so the two would say overlapping things, and only one
-                // banner may exist (see below).
-                //
-                // And only once polling has lasted a moment: a stream that is being
-                // re-tried after a network change or a late `hello` goes Polling → Live
-                // in well under a second, and a banner for that is just a flicker.
-                val polling = connection == ConnState.Polling
-                var degraded by remember { mutableStateOf(false) }
-                LaunchedEffect(polling) {
-                    if (polling) {
-                        kotlinx.coroutines.delay(DEGRADED_BANNER_DELAY_MILLIS)
-                        degraded = true
-                    } else {
-                        degraded = false
+                // One banner, worded for each state (see [connectionNotice]). A trouble
+                // banner waits until its state has held for a moment: a stream re-tried
+                // after a network change or a late `hello` goes Connecting or Polling →
+                // Live in well under a second, and a banner for that is just a flicker.
+                var settled by remember { mutableStateOf(false) }
+                LaunchedEffect(connection) {
+                    settled = false
+                    if (connection != ConnState.Live) {
+                        kotlinx.coroutines.delay(TROUBLE_BANNER_DELAY_MILLIS)
+                        settled = true
                     }
                 }
-                val banner = degraded || remote
+                val notice = connectionNotice(
+                    state = connection,
+                    settled = settled,
+                    remote = health?.remote == true,
+                    host = health?.host,
+                )
+                val banner = notice != null
                 Column {
                     // Whichever element is on top owns the status-bar inset, and only
                     // one of them may. This is mobile.css's `.banner ~ .bar {
                     // padding-top: 0 }` — without it the banner paints under the clock.
-                    if (degraded) {
-                        DegradedBanner(Modifier.windowInsetsPadding(WindowInsets.statusBars))
-                    } else if (remote) {
-                        RemoteBanner(
-                            health?.host,
+                    if (notice != null) {
+                        ConnectionBanner(
+                            notice,
+                            onRetry = { vm.background.reconnectNow() },
                             Modifier.windowInsetsPadding(WindowInsets.statusBars),
                         )
                     }
@@ -1091,5 +1090,5 @@ private fun androidx.navigation.NavHostController.navigateTab(route: Any) {
     }
 }
 
-/** How long the connection must stay Polling before the "no live stream" banner shows. */
-private const val DEGRADED_BANNER_DELAY_MILLIS = 3_000L
+/** How long a connection state other than Live must hold before its banner shows. */
+private const val TROUBLE_BANNER_DELAY_MILLIS = 3_000L
